@@ -168,6 +168,12 @@ const menuData: Record<string, MenuItem[]> = {
       ],
     },
     {
+      label: "Tools",
+      subItems: [
+        { label: "Workflow", href: "/demo/workflow" },
+      ],
+    },
+    {
       label: "User",
       subItems: [
         { label: "User Register", href: "/demo/user/register" },
