@@ -13,7 +13,7 @@ export default function HomePage() {
       <h1 className="text-3xl md:text-4xl lg:text-5xl font-extrabold tracking-tight text-slate-800 mb-5">
         Selamat Datang di <br className="md:hidden" />
         <span className="bg-gradient-to-r from-indigo-600 to-indigo-800 bg-clip-text text-transparent drop-shadow-sm">
-          TERIOT MARK V.2
+          TRANSINDO AIOT STUDIO
         </span>
       </h1>
       

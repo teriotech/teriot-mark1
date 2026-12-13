@@ -6,6 +6,7 @@ import "../globals.css";
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import TransindoChatbot from '../components/TransindoChatbot';
 import {
   Loader2,
   LayoutDashboard,
@@ -101,25 +102,26 @@ const menuData: Record<string, MenuItem[]> = {
     { label: "Management", href: "/demo/dashboard/management" },
   ],
   IOT: [
-    {
-      label: "Machine Production",
-      subItems: [
-        { label: "Overview", href: "/demo/iot/machine_press/overview" },
-        { label: "Logger", href: "/demo/iot/machine_press/logger" },
-      ],
-    },
-    {
-      label: "Machine Unipress",
-      subItems: [
-        { label: "Overview", href: "/demo/iot_upin/logger" },
-        { label: "Logger", href: "/demo/iot_upin/overview" },
-        { label: "Lifetime Monitoring", href: "/demo/iot_upin/lifetime_monitoring" },
-      ],
-    },
-    { label: "HMI Production", href: "/demo/iot/hmi_barcode" },
-    { label: "HMI Vessel", href: "/demo/iot/hmi_vessel" },
-    { label: "HMI Boiler", href: "/demo/iot/hmi_boiler" },
-    { label: "Power Monitoring", href: "/demo/iot/power_monitoring" },
+    // {
+    //   label: "Machine Production",
+    //   subItems: [
+    //     { label: "Overview", href: "/demo/iot/machine_press/overview" },
+    //     { label: "Logger", href: "/demo/iot/machine_press/logger" },
+    //   ],
+    // },
+    // {
+    //   label: "Machine Unipress",
+    //   subItems: [
+    //     { label: "Overview", href: "/demo/iot_upin/logger" },
+    //     { label: "Logger", href: "/demo/iot_upin/overview" },
+    //     { label: "Lifetime Monitoring", href: "/demo/iot_upin/lifetime_monitoring" },
+    //   ],
+    // },
+    { label: "OEE Manufacture", href: "/demo/iot/hmi_barcode" },
+    { label: "SCADA Robot", href: "/demo/iot/scada_robot" },
+    { label: "SCADA Vessel Separator", href: "/demo/iot/hmi_vessel" },
+    { label: "SCADA Boiler", href: "/demo/iot/hmi_boiler" },
+    { label: "IOT Power Monitoring", href: "/demo/iot/power_monitoring" },
   ],
   OQC: [
     { label: "Pressure", href: "/demo/production/dummy" },
@@ -490,23 +492,26 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en">
       <head>
-        <title>TERIOT MARK V.2</title>
-        <link
-          rel="icon"
-          href='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">🌌</text></svg>'
-        />
-        <style>{`
-          @media screen and (max-width: 768px) {
-            .mobile-zoom { zoom: 0.75; }
-          }
-          .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
-          .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
-          .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
-          .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
-          .no-scrollbar::-webkit-scrollbar { display: none; }
-          .no-scrollbar { scrollbar-width: none; }
-        `}</style>
-      </head>
+  <title>TRANSINDO AIOT STUDIO</title>
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Cpath d='M5.5 4.8C5.5 3.6 6.8 2.9 7.8 3.5L15.6 8.2C16.5 8.7 16.5 10.1 15.6 10.6L11.4 13.1C10.5 13.6 9.3 13.6 8.4 13.1L6.3 11.8C5.8 11.5 5.5 11 5.5 10.4V4.8Z' fill='%235BA4D9'/%3E%3Cpath d='M5.5 13.6C5.5 13 5.8 12.5 6.3 12.2L8.4 10.9C9.3 10.4 10.5 10.4 11.4 10.9L15.6 13.4C16.5 13.9 16.5 15.3 15.6 15.8L7.8 20.5C6.8 21.1 5.5 20.4 5.5 19.2V13.6Z' fill='%23EE3B24'/%3E%3Cpath d='M11.4 10.9L15.6 8.2L19.8 10.7C20.8 11.3 20.8 12.7 19.8 13.3L15.6 15.8L11.4 13.1C10.5 12.6 10.5 11.4 11.4 10.9Z' fill='%23626B9E'/%3E%3C/svg%3E"
+  />
+  <style>{`
+    @media screen and (max-width: 768px) {
+      .mobile-zoom { zoom: 0.75; }
+    }
+    .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
+    .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+    .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    .dark .custom-scrollbar::-webkit-scrollbar-thumb { background: #334155; }
+    .dark .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #475569; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { scrollbar-width: none; }
+  `}</style>
+</head>
 
       <body className="bg-slate-50 text-slate-900 font-sans antialiased mobile-zoom">
         {!isMounted ? (
@@ -529,15 +534,47 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 
             <div className="relative z-10 w-full max-w-md">
               <div className="bg-white/90 backdrop-blur border border-slate-200 p-8 sm:p-10 rounded-3xl shadow-2xl shadow-slate-200/70">
-                <div className="flex flex-col items-center text-center mb-8">
-                  <div className="h-14 w-14 mb-4 rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center shadow-lg shadow-indigo-200 text-2xl">
-                    🌌
-                  </div>
-                  <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-indigo-600 to-violet-600 bg-clip-text text-transparent">
-                    TERIOT MARK V.2
-                  </h1>
-                  <p className="mt-2 text-sm text-slate-500 font-medium">Silakan masuk untuk mengakses sistem.</p>
-                </div>
+                <div className="flex flex-col items-center text-center mb-8 select-none">
+  {/* Brand Icon (3-Segment Geometric Arrow Mark) */}
+  <div className="h-16 w-16 mb-4 rounded-2xl bg-slate-900/5 dark:bg-white/5 border border-slate-200/80 dark:border-slate-800/80 flex items-center justify-center shadow-lg shadow-cyan-500/10">
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      className="w-10 h-10 drop-shadow-[0_4px_12px_rgba(56,189,248,0.3)]"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      {/* Top sky-blue segment */}
+      <path
+        d="M5.5 4.8C5.5 3.6 6.8 2.9 7.8 3.5L15.6 8.2C16.5 8.7 16.5 10.1 15.6 10.6L11.4 13.1C10.5 13.6 9.3 13.6 8.4 13.1L6.3 11.8C5.8 11.5 5.5 11 5.5 10.4V4.8Z"
+        fill="#5BA4D9"
+      />
+      {/* Bottom red-orange segment */}
+      <path
+        d="M5.5 13.6C5.5 13 5.8 12.5 6.3 12.2L8.4 10.9C9.3 10.4 10.5 10.4 11.4 10.9L15.6 13.4C16.5 13.9 16.5 15.3 15.6 15.8L7.8 20.5C6.8 21.1 5.5 20.4 5.5 19.2V13.6Z"
+        fill="#EE3B24"
+      />
+      {/* Right slate-indigo segment */}
+      <path
+        d="M11.4 10.9L15.6 8.2L19.8 10.7C20.8 11.3 20.8 12.7 19.8 13.3L15.6 15.8L11.4 13.1C10.5 12.6 10.5 11.4 11.4 10.9Z"
+        fill="#626B9E"
+      />
+    </svg>
+  </div>
+
+  {/* Stacked Brand Typography */}
+  <h1 className="flex flex-col items-center leading-none">
+    <span className="text-2xl sm:text-3xl font-extrabold tracking-wider bg-gradient-to-r from-cyan-500 via-blue-600 to-indigo-600 bg-clip-text text-transparent">
+      TRANSINDO
+    </span>
+    <span className="mt-1.5 text-xs sm:text-sm font-bold tracking-[0.26em] bg-gradient-to-r from-slate-500 via-cyan-600 to-blue-600 dark:from-slate-400 dark:via-cyan-400 dark:to-blue-400 bg-clip-text text-transparent uppercase">
+      AIOT STUDIO
+    </span>
+  </h1>
+
+  <p className="mt-3 text-sm text-slate-500 dark:text-slate-400 font-medium">
+    Silakan masuk untuk mengakses sistem.
+  </p>
+</div>
 
                 {loginError && (
                   <div className="mb-6 flex items-start gap-3 rounded-xl bg-red-50 border border-red-200 p-4 text-sm text-red-600 animate-in fade-in slide-in-from-top-2 duration-300">
@@ -628,7 +665,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 </form>
               </div>
               <p className="mt-6 text-center text-[11px] font-medium text-slate-400">
-                © {new Date().getFullYear()} TERIOT · All rights reserved
+                © {new Date().getFullYear()} TRANSINDO · All rights reserved
               </p>
             </div>
 
@@ -738,14 +775,44 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                   </button>
 
                   {/* Logo */}
-                  <Link href={DEFAULT_ROUTE} className="flex items-center gap-2 group">
-                    <div className="h-8 w-8 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center text-base shadow-md shadow-indigo-200 group-hover:scale-105 transition-transform">
-                      🌌
-                    </div>
-                    <span className="hidden sm:block text-base md:text-lg font-extrabold tracking-tight bg-gradient-to-r from-indigo-600 to-violet-600 bg-clip-text text-transparent whitespace-nowrap">
-                      TERIOT MARK V.2
-                    </span>
-                  </Link>
+{/* Logo */}
+<Link href={DEFAULT_ROUTE} className="flex items-center gap-3 group select-none">
+  {/* Brand Icon (3-Segment Geometric Arrow Mark) */}
+  <div className="relative h-9 w-9 flex items-center justify-center group-hover:scale-105 transition-transform duration-300">
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      className="w-8 h-8 drop-shadow-[0_2px_8px_rgba(56,189,248,0.28)]"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      {/* Top sky-blue segment */}
+      <path
+        d="M5.5 4.8C5.5 3.6 6.8 2.9 7.8 3.5L15.6 8.2C16.5 8.7 16.5 10.1 15.6 10.6L11.4 13.1C10.5 13.6 9.3 13.6 8.4 13.1L6.3 11.8C5.8 11.5 5.5 11 5.5 10.4V4.8Z"
+        fill="#5BA4D9"
+      />
+      {/* Bottom red-orange segment */}
+      <path
+        d="M5.5 13.6C5.5 13 5.8 12.5 6.3 12.2L8.4 10.9C9.3 10.4 10.5 10.4 11.4 10.9L15.6 13.4C16.5 13.9 16.5 15.3 15.6 15.8L7.8 20.5C6.8 21.1 5.5 20.4 5.5 19.2V13.6Z"
+        fill="#EE3B24"
+      />
+      {/* Right slate-indigo segment */}
+      <path
+        d="M11.4 10.9L15.6 8.2L19.8 10.7C20.8 11.3 20.8 12.7 19.8 13.3L15.6 15.8L11.4 13.1C10.5 12.6 10.5 11.4 11.4 10.9Z"
+        fill="#626B9E"
+      />
+    </svg>
+  </div>
+
+  {/* Stacked Brand Typography */}
+  <div className="hidden sm:flex flex-col leading-none">
+    <span className="text-base md:text-lg font-extrabold tracking-wider bg-gradient-to-r from-cyan-400 via-blue-500 to-indigo-500 bg-clip-text text-transparent">
+      TRANSINDO
+    </span>
+    <span className="mt-0.5 text-[10px] md:text-[11px] font-bold tracking-[0.22em] bg-gradient-to-r from-slate-500 via-cyan-500 to-blue-500 dark:from-slate-400 dark:via-cyan-400 dark:to-blue-400 bg-clip-text text-transparent uppercase">
+      AIOT STUDIO
+    </span>
+  </div>
+</Link>
                 </div>
 
                 {/* Navigation Tabs */}
@@ -979,7 +1046,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 
                   {/* Sidebar footer */}
                   <div className="border-t border-slate-100 px-4 py-3 text-[10px] font-semibold uppercase tracking-widest text-slate-400">
-                    TERIOT MARK V.2
+                    Transindo AIOT Studio &copy; {new Date().getFullYear()}
                   </div>
                 </div>
               </aside>
@@ -989,6 +1056,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </div>
           </div>
         )}
+      
+      <TransindoChatbot />
       </body>
     </html>
   );
