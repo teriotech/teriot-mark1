@@ -158,14 +158,12 @@ const menuData: Record<string, MenuItem[]> = {
       label: "Material",
       subItems: [
         { label: "Master Material", href: "/demo/management/material/1_master_material" },
-        { label: "Create BOM", href: "/demo/management/material/2_create_bom" },
-        { label: "Document", href: "/demo/management/material/3_create_qo_TMI" },
       ],
     },
     {
       label: "Project",
       subItems: [
-        { label: "Project Management", href: "/demo/management/new_project" },
+        { label: "Project Management", href: "/demo/management/new_project_2" },
         { label: "Cost Analysis", href: "/demo/management/new_cost" },
       ],
     },

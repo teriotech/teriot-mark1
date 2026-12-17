@@ -89,8 +89,10 @@ interface CreateProjectPayload {
   client_company: string;
   start_date?: string;
   target_completion_date?: string;
+  current_stage?: ProjectStage;
   status?: "In Progress" | "Completed" | "On Hold" | "Delayed";
   stage_notes?: ProjectStageNotes;
+  stage_history?: ProjectStageHistory;
 }
 
 interface UpdateProjectPayload {
@@ -169,13 +171,15 @@ async function handlePOST(request: NextRequest) {
 
     const supabase = await createServerSupabaseClient();
     const now = new Date();
-    const initialStage: ProjectStage = "opportunity_crm";
-    
-    // Generate Plan Dates automatically
-    const generatedStageHistory: ProjectStageHistory = {};
-    let currentStartDate = new Date(now);
+    const initialStage: ProjectStage = payload.current_stage || "opportunity_crm";
 
-    STAGE_ORDER.forEach((stage, index) => {
+    // Generate Plan Dates automatically, dimulai dari start_date project bila tersedia.
+    const requestedStart = payload.start_date ? new Date(payload.start_date) : now;
+    const planBase = Number.isNaN(requestedStart.getTime()) ? now : requestedStart;
+    const generatedStageHistory: ProjectStageHistory = {};
+    let currentStartDate = new Date(planBase);
+
+    STAGE_ORDER.forEach((stage) => {
       const duration = STAGE_DURATIONS[stage];
       const currentEndDate = new Date(currentStartDate);
       currentEndDate.setDate(currentEndDate.getDate() + duration);
@@ -183,11 +187,16 @@ async function handlePOST(request: NextRequest) {
       generatedStageHistory[stage] = {
         plan_start_date: currentStartDate.toISOString(),
         plan_end_date: currentEndDate.toISOString(),
-        ...(index === 0 ? { entered_at: now.toISOString() } : {}) // Only first stage gets entered_at
+        ...(stage === initialStage ? { entered_at: now.toISOString() } : {}),
       };
 
-      currentStartDate = new Date(currentEndDate); // Next stage starts when current ends
+      currentStartDate = new Date(currentEndDate);
     });
+
+    const initialNotes: ProjectStageNotes =
+      payload.stage_notes && typeof payload.stage_notes === "object" ? { ...payload.stage_notes } : {};
+    if (!initialNotes[initialStage]) initialNotes[initialStage] = {};
+    if (!initialNotes[initialStage].stage_status) initialNotes[initialStage].stage_status = "In Progress";
 
     const newProject = {
       project_name: payload.project_name,
@@ -195,7 +204,7 @@ async function handlePOST(request: NextRequest) {
       start_date: payload.start_date || now.toISOString(),
       target_completion_date: payload.target_completion_date || currentStartDate.toISOString(),
       status: payload.status || "In Progress",
-      stage_notes: payload.stage_notes || {},
+      stage_notes: initialNotes,
       stage_history: generatedStageHistory,
       final_category: "none" as FinalCategory,
       current_stage: initialStage,
