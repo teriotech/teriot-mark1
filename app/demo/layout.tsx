@@ -163,14 +163,15 @@ const menuData: Record<string, MenuItem[]> = {
     {
       label: "Project",
       subItems: [
-        { label: "Project Management", href: "/demo/management/new_project_2" },
+        { label: "Project Management", href: "/demo/management/new_project" },
         { label: "Cost Analysis", href: "/demo/management/new_cost" },
       ],
     },
     {
       label: "Tools",
       subItems: [
-        { label: "Workflow", href: "/demo/workflow" },
+        { label: "Workflow", href: "/demo/management/workflow" },
+        { label: "Pdf Editor", href: "/demo/management/pdf_editor" },
       ],
     },
     {
