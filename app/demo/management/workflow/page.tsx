@@ -47,7 +47,10 @@ import '@xyflow/react/dist/style.css';
 /* ================================================================
    TYPES & CONFIG
 ================================================================ */
-type NodeKind = 'start' | 'process' | 'decision' | 'api' | 'database' | 'device' | 'end';
+type NodeKind = 'start' | 'process' | 'decision' | 'api' | 'database' | 'device' | 'end' | 'org';
+type ArrowKind = 'one' | 'two' | 'none';
+const ARROWS: Record<ArrowKind, string> = { one: 'Panah searah →', two: 'Panah dua arah ↔', none: 'Tanpa panah —' };
+const arrowOf = (x: unknown): ArrowKind => x === 'two' || x === 'none' ? x : 'one';
 type Template = { id: string; label: string; kind: NodeKind; description: string; color: string };
 type AreaKind = 'plc' | 'server' | 'database';
 type AreaMark = { kind: AreaKind; color: string; opacity: number };
@@ -55,12 +58,13 @@ type AreaPreset = { id: string; label: string; kind: AreaKind; color: string; de
 type SimTone = 'active' | 'visited' | 'muted';
 type WfData = {
   label: string; kind: NodeKind; description?: string; component?: Template; area?: AreaMark;
+  jabatan?: string; // node organisasi: label = Nama, description = Tugas
   /* runtime only (tidak disimpan) */
   simTone?: SimTone; branchIssue?: string;
 };
 type PdfMode = 'auto' | 'portrait' | 'landscape';
 type WfNode = Node<WfData, 'wf' | 'area'>;
-type FlowEdgeData = { label?: string; simTone?: SimTone; branch?: 'YES' | 'NO'; motion?: { key: number; ms: number; paused: boolean } };
+type FlowEdgeData = { label?: string; arrow?: ArrowKind; simTone?: SimTone; branch?: 'YES' | 'NO'; motion?: { key: number; ms: number; paused: boolean } };
 type WfEdge = Edge<FlowEdgeData, 'flow'>;
 
 type FlowData = {
@@ -86,6 +90,7 @@ const KINDS: Record<NodeKind, { label: string; color: string; icon: ReactNode }>
   },
   device: { label: 'Device / PLC', color: '#475569', icon: <Ico d="M4 5h16v10H4zM8 19h8M12 15v4" /> },
   end: { label: 'End', color: '#dc2626', icon: <Ico d="M6 6h12v12H6z" fill /> },
+  org: { label: 'Organisasi', color: '#0f766e', icon: <Ico d="M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4" /> },
 };
 const KIND_KEYS = Object.keys(KINDS) as NodeKind[];
 const AREA_PRESETS: AreaPreset[] = [
@@ -100,7 +105,7 @@ const makeTemplate = (id: string, label: string, kind: NodeKind, description = '
 const group = (name: string, prefix: string, rows: [string, NodeKind, string][]) => ({ name,
   entries: rows.map(([label, kind, desc], i) => makeTemplate(`${prefix}-${i}`, label, kind, desc)) });
 const LIBRARY = [
-  { name: 'General', entries: KIND_KEYS.map(k => makeTemplate(`base-${k}`, KINDS[k].label, k)) },
+  { name: 'General', entries: KIND_KEYS.filter(k => k !== 'org').map(k => makeTemplate(`base-${k}`, KINDS[k].label, k)) },
   group('PLC / POU', 'pou', [ ['Program (PRG)', 'process', 'Cyclic program / task'], ['Function (FUN)', 'process', 'Inputs and return value'], ['Function Block (FB)', 'process', 'Stateful instance and I/O'] ]),
   group('PLC / Ethernet Device', 'eth', [ ['PLC Ethernet Port', 'device', 'IP / subnet / gateway'], ['Remote I/O', 'device', 'Adapter IP and I/O map'], ['HMI / SCADA', 'device', 'Endpoint and tag map'], ['Industrial Switch', 'device', 'Ports / VLAN / topology'] ]),
   group('PLC / Modbus', 'mb', [ ['Modbus TCP Client', 'api', 'Server IP / port / unit ID'], ['Modbus TCP Server', 'device', 'Unit ID and register map'], ['Read Registers', 'process', 'FC03 / FC04; address and quantity'], ['Write Registers', 'process', 'FC06 / FC16; address and value'] ]),
@@ -108,6 +113,12 @@ const LIBRARY = [
   group('PLC / Ladder', 'ld', [ ['Ladder Rung', 'process', 'Rung number and logic'], ['NO Contact', 'decision', 'Normally open contact / tag'], ['NC Contact', 'decision', 'Normally closed contact / tag'], ['Output Coil', 'device', 'Coil address / tag'], ['Set / Reset Coil', 'device', 'Latch / unlatch output'] ]),
   group('Node-RED / General', 'nr', [ ['Inject', 'start', 'Manual or scheduled trigger'], ['Debug', 'end', 'Inspect msg.payload'], ['Function', 'process', 'Transform a message'], ['Change', 'process', 'Set / change / move / delete properties'], ['Switch', 'decision', 'Route by message property'], ['Delay', 'process', 'Delay or rate-limit'], ['HTTP In', 'api', 'HTTP method and route'], ['HTTP Request', 'api', 'Call an HTTP endpoint'], ['HTTP Response', 'api', 'Return status and payload'], ['MQTT In', 'api', 'Subscribe to a topic'], ['MQTT Out', 'api', 'Publish to a topic'], ['Catch', 'decision', 'Handle node errors'], ['Status', 'device', 'Observe node status'] ]),
 ];
+const ORG_TEMPLATES = group('Organisasi', 'org', [
+  ['Direktur', 'org', 'Menetapkan strategi perusahaan\nMengambil keputusan utama'],
+  ['Manager', 'org', 'Mengelola departemen\nMelapor ke Direktur'],
+  ['Supervisor', 'org', 'Mengawasi operasional tim\nEvaluasi kinerja staff'],
+  ['Staff', 'org', 'Menjalankan tugas harian\nMembuat laporan'],
+]).entries.map((t, i) => ({ ...t, color: ['#7c3aed', '#2563eb', '#0f766e', '#475569'][i] }));
 const MAX_CUSTOM = 100;
 const obj = (x: unknown): Record<string, unknown> | undefined => x && typeof x === 'object' && !Array.isArray(x) ? x as Record<string, unknown> : undefined;
 const txt = (x: unknown, max: number, fallback = '') => typeof x === 'string' ? x.slice(0, max) : fallback;
@@ -243,7 +254,7 @@ function normalizeFlow(raw: unknown, strict = false): FlowData {
     nodes.push({ id, type: isArea ? 'area' : 'wf', position: { x: clamp(x, -1e6, 1e6), y: clamp(y, -1e6, 1e6) },
       ...(isArea ? { connectable: false, zIndex: -1, width, height, style: { width, height } } : {}),
       data: { label: txt(d?.label, 120, isArea ? areaPreset.label : 'Node'), kind: isArea ? 'process' : kindOf(d?.kind),
-        description: txt(d?.description, 1000), ...(component && !isArea ? { component } : {}),
+        description: txt(d?.description, 1000), ...(!isArea && d?.kind === 'org' ? { jabatan: txt(d?.jabatan, 120) } : {}), ...(component && !isArea ? { component } : {}),
         ...(isArea ? { area: area ?? { kind: areaPreset.kind, color: areaPreset.color, opacity: 12 } } : {}) } });
   });
   const connectableIds = new Set(nodes.filter(n => n.type !== 'area').map(n => n.id));
@@ -254,7 +265,7 @@ function normalizeFlow(raw: unknown, strict = false): FlowData {
       return;
     }
     edgeIds.add(id);
-    edges.push({ id, source, target, type: 'flow', sourceHandle: readHandle(e.sourceHandle), targetHandle: readHandle(e.targetHandle), data: { label: txt(d?.label ?? e.label, 120) } });
+    edges.push({ id, source, target, type: 'flow', sourceHandle: readHandle(e.sourceHandle), targetHandle: readHandle(e.targetHandle), data: { label: txt(d?.label ?? e.label, 120), arrow: arrowOf(d?.arrow) } });
   });
   const v = obj(f.viewport), sim = obj(f.simulation);
   const x = num(v?.x, NaN), y = num(v?.y, NaN), zoom = num(v?.zoom, NaN);
@@ -277,12 +288,12 @@ function serialize(nodes: WfNode[], edges: WfEdge[]) {
     }) : ({
       id: n.id, type: 'wf' as const,
       position: { x: Math.round(n.position.x), y: Math.round(n.position.y) },
-      data: { label: n.data.label, kind: n.data.kind, description: n.data.description ?? '', ...(n.data.component ? { component: n.data.component } : {}) },
+      data: { label: n.data.label, kind: n.data.kind, description: n.data.description ?? '', ...(n.data.kind === 'org' ? { jabatan: n.data.jabatan ?? '' } : {}), ...(n.data.component ? { component: n.data.component } : {}) },
     })),
     edges: edges.map(e => ({
       id: e.id, source: e.source, target: e.target,
       sourceHandle: e.sourceHandle ?? null, targetHandle: e.targetHandle ?? null,
-      type: 'flow' as const, data: { label: e.data?.label ?? '' },
+      type: 'flow' as const, data: { label: e.data?.label ?? '', arrow: e.data?.arrow ?? 'one' },
     })),
   };
 }
@@ -335,7 +346,7 @@ function renderWorkflowPdfCanvas(nodes: WfNode[], edges: WfEdge[]): HTMLCanvasEl
     ctx.font = font(13, 650);
     const title = wrapText(node.data.label || 'Untitled', width - 24, 3);
     ctx.font = font(11);
-    const desc = wrapText(node.data.description ?? '', width - 24, 2);
+    const desc = wrapText(node.data.description ?? '', width - 24, kind === 'org' ? 6 : 2);
     const height = isArea ? nodeDimension(node, 'height', AREA_H) : symbol ? 56
       : Math.max(62, 33 + title.length * 17 + desc.length * 14);
     return { node, x, y, width, height, isArea, symbol, title, desc };
@@ -383,7 +394,7 @@ function renderWorkflowPdfCanvas(nodes: WfNode[], edges: WfEdge[]): HTMLCanvasEl
     const text = fitText(label, 170);
     const width = Math.ceil(ctx.measureText(text).width) + 14;
     if (text) { include(x - width / 2, y - 10); include(x + width / 2, y + 10); }
-    return [{ path, x, y, b, targetSide, text, width, branch }];
+    return [{ path, x, y, a, sourceSide, arrow: edge.data?.arrow ?? 'one', b, targetSide, text, width, branch }];
   });
 
   const pad = 24;
@@ -431,13 +442,16 @@ function renderWorkflowPdfCanvas(nodes: WfNode[], edges: WfEdge[]): HTMLCanvasEl
   for (const route of routes) {
     ctx.strokeStyle = EDGE_COLORS.normal; ctx.lineWidth = 1.8;
     ctx.stroke(new Path2D(route.path));
-    const { x, y } = route.b;
-    const dx = route.targetSide === 'l' ? -1 : route.targetSide === 'r' ? 1 : 0;
-    const dy = route.targetSide === 't' ? -1 : route.targetSide === 'b' ? 1 : 0;
-    ctx.beginPath(); ctx.moveTo(x, y);
-    ctx.lineTo(x + dx * 9 - dy * 4, y + dy * 9 + dx * 4);
-    ctx.lineTo(x + dx * 9 + dy * 4, y + dy * 9 - dx * 4);
-    ctx.closePath(); ctx.fillStyle = EDGE_COLORS.normal; ctx.fill();
+    const head = ({ x, y }: { x: number; y: number }, side: keyof typeof handles) => {
+      const dx = side === 'l' ? -1 : side === 'r' ? 1 : 0;
+      const dy = side === 't' ? -1 : side === 'b' ? 1 : 0;
+      ctx.beginPath(); ctx.moveTo(x, y);
+      ctx.lineTo(x + dx * 9 - dy * 4, y + dy * 9 + dx * 4);
+      ctx.lineTo(x + dx * 9 + dy * 4, y + dy * 9 - dx * 4);
+      ctx.closePath(); ctx.fillStyle = EDGE_COLORS.normal; ctx.fill();
+    };
+    if (route.arrow !== 'none') head(route.b, route.targetSide);
+    if (route.arrow === 'two') head(route.a, route.sourceSide);
   }
   for (const { node, x, y, width: w, height: h, isArea, symbol, title, desc } of boxes) {
     if (isArea) continue;
@@ -465,7 +479,7 @@ function renderWorkflowPdfCanvas(nodes: WfNode[], edges: WfEdge[]): HTMLCanvasEl
       rect(x, y, w, h, '#ffffff', '#64748b');
       ctx.fillStyle = cfg.color; ctx.fillRect(x + 1, y + 1, 3, h - 2);
       ctx.font = font(9, 700);
-      text(fitText(cfg.label.toUpperCase(), w - 24), x + 12, y + 13, '#475569', 9, 700);
+      text(fitText((node.data.jabatan || cfg.label).toUpperCase(), w - 24), x + 12, y + 13, '#475569', 9, 700);
       title.forEach((line, i) => text(line, x + 12, y + 29 + i * 17, '#0f172a', 13, 650));
       desc.forEach((line, i) => text(line, x + 12, y + 30 + title.length * 17 + i * 14, '#475569', 11));
     }
@@ -552,7 +566,13 @@ function WfNodeView({ data, selected }: NodeProps<WfNode>) {
       title={[data.label, data.description].filter(Boolean).join(' / ')}>
       <Handle type="source" position={Position.Top} id="t" />
       <Handle type="source" position={Position.Left} id="l" />
-      {symbol ? (
+      {data.kind === 'org' ? (
+        <div className="wf-org">
+          <div className="wf-org-role">{data.jabatan || 'Jabatan'}</div>
+          <div className="wf-org-name">{data.label || 'Nama'}</div>
+          {data.description ? <ul>{data.description.split('\n').filter(t => t.trim()).map((t, i) => <li key={i}>{t}</li>)}</ul> : null}
+        </div>
+      ) : symbol ? (
         <>
           <svg className="wf-symbol" viewBox="0 0 56 56" aria-hidden="true">
             {data.kind === 'decision' ? (
@@ -638,13 +658,13 @@ function EdgeToken({ path, ms, paused }: { path: string; ms: number; paused: boo
   );
 }
 function FlowEdge(props: EdgeProps<WfEdge>) {
-  const { id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, markerEnd, data, selected } = props;
+  const { id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, markerStart, markerEnd, data, selected } = props;
   const [path, lx, ly] = getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, borderRadius: 8 });
   const tone = data?.simTone;
   const motion = data?.motion;
   return (
     <>
-      <BaseEdge id={id} path={path} markerEnd={markerEnd} interactionWidth={18}
+      <BaseEdge id={id} path={path} markerStart={markerStart} markerEnd={markerEnd} interactionWidth={18}
         style={{ stroke: edgeColor(tone, selected), strokeWidth: selected || tone === 'active' ? 2.8 : 1.8,
           opacity: tone === 'muted' ? 0.4 : 1, strokeDasharray: tone === 'muted' ? '5 5' : undefined }} />
       {motion && <EdgeToken key={motion.key} path={path} ms={motion.ms} paused={motion.paused} />}
@@ -692,7 +712,7 @@ function buildGraph(nodes: WfNode[], edges: WfEdge[]) {
     incoming.add(e.target);
   }
   const starts = functionNodes.filter(n => n.data.kind === 'start');
-  const roots = functionNodes.filter(n => !incoming.has(n.id) && n.data.kind !== 'end');
+  const roots = functionNodes.filter(n => !incoming.has(n.id) && n.data.kind !== 'end' && n.data.kind !== 'org');
   return { byNode, byEdge, outgoing, starts, roots };
 }
 type Graph = ReturnType<typeof buildGraph>;
@@ -871,7 +891,7 @@ function NodeInfoCard({ info, paused, canResume, onResume, onClose }: {
   return (
     <AnchoredCard node={node} width={300} className="wf-info" label={`Informasi ${node.data.label}`}>
       <div className="wf-float-head">
-        <span className="wf-info-kind" style={{ '--c': cfg.color } as CSSProperties}>{cfg.icon}{cfg.label}</span>
+        <span className="wf-info-kind" style={{ '--c': cfg.color } as CSSProperties}>{cfg.icon}{node.data.jabatan || cfg.label}</span>
         <button type="button" className="wf-icon-btn" aria-label="Tutup informasi" onClick={onClose}>
           <Ico d="M6 6l12 12M18 6 6 18" />
         </button>
@@ -929,10 +949,11 @@ function WorkflowEditor() {
   const [customComponents, setCustomComponents] = useState<Template[]>([]);
   const [componentQuery, setComponentQuery] = useState('');
   const [componentsOpen, setComponentsOpen] = useState(false);
-  const [openGroups, setOpenGroups] = useState({ areas: false, General: true, Others: false });
+  const [openGroups, setOpenGroups] = useState({ areas: false, General: true, Organisasi: true, Others: false });
   const searchingComponents = Boolean(componentQuery.trim());
   const [draft, setDraft] = useState<Template | null>(null);
   const [selectMode, setSelectMode] = useState(false);
+  const [arrowMode, setArrowMode] = useState<ArrowKind | 'auto'>('auto');
   const [pdfMode, setPdfMode] = useState<PdfMode>('auto');
   const [pdfBusy, setPdfBusy] = useState(false);
   const pdfLock = useRef(false);
@@ -1040,9 +1061,11 @@ function WorkflowEditor() {
         if (out.length >= 2) { notify('err', 'Decision hanya boleh memiliki 2 cabang: YES dan NO.'); return; }
         label = out.some(e => branchOf(e.data?.label) === 'YES') ? 'NO' : 'YES';
       }
-      setEdges(es => addEdge<WfEdge>({ ...c, id: `e-${uid()}`, type: 'flow', data: { label } }, es));
+      const isOrg = (id: string) => nodes.some(n => n.id === id && n.data.kind === 'org');
+      const arrow: ArrowKind = arrowMode !== 'auto' ? arrowMode : isOrg(c.source) && isOrg(c.target) ? 'none' : 'one';
+      setEdges(es => addEdge<WfEdge>({ ...c, id: `e-${uid()}`, type: 'flow', data: { label, arrow } }, es));
     },
-    [nodes, edges, isDecision, setEdges, notify],
+    [nodes, edges, isDecision, setEdges, notify, arrowMode],
   );
 
   /* ---------- decision branches (maks. 2: YES / NO) ---------- */
@@ -1095,7 +1118,7 @@ function WorkflowEditor() {
       setEdges(es => es.map(e => e.selected ? { ...e, selected: false } : e));
       setNodes(ns => [
         ...ns.map(n => ({ ...n, selected: false })),
-        { id, type: 'wf', position: pos, selected: true, data: { label: entry.label, kind: entry.kind, description: entry.description, ...(!entry.id.startsWith('base-') ? { component: entry } : {}) } },
+        { id, type: 'wf', position: pos, selected: true, data: { label: entry.kind === 'org' ? 'Nama Karyawan' : entry.label, ...(entry.kind === 'org' ? { jabatan: entry.label } : {}), kind: entry.kind, description: entry.description, ...(!entry.id.startsWith('base-') ? { component: entry } : {}) } },
       ]);
     },
     [rf, setNodes, setEdges],
@@ -1124,6 +1147,7 @@ function WorkflowEditor() {
 
   const groups = useMemo(() => [
     { name: 'General' as const, entries: [...LIBRARY[0].entries, ...customComponents] },
+    { name: 'Organisasi' as const, entries: ORG_TEMPLATES },
     { name: 'Others' as const, entries: LIBRARY.slice(1).flatMap(g => g.entries) },
   ], [customComponents]);
   const templateCategories = useMemo(() => new Map(
@@ -1278,7 +1302,8 @@ function WorkflowEditor() {
     const selected = !animating && e.selected;
     const branch = graph.byNode.get(e.source)?.data.kind === 'decision' ? branchOf(e.data?.label) : undefined;
     return { ...e, type: 'flow', selected,
-      markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18, color: edgeColor(tone, selected) },
+      markerStart: e.data?.arrow === 'two' ? { type: MarkerType.ArrowClosed, width: 18, height: 18, color: edgeColor(tone, selected) } : undefined,
+      markerEnd: e.data?.arrow === 'none' ? undefined : { type: MarkerType.ArrowClosed, width: 18, height: 18, color: edgeColor(tone, selected) },
       data: { ...e.data, simTone: tone, branch, motion: active && run ? { key: run.steps, ms: edgeMs, paused } : undefined } };
   }), [edges, animating, run, basePath, allowedPath, edgeMs, paused, graph]);
 
@@ -1699,6 +1724,12 @@ function WorkflowEditor() {
                   <button type="button" className={`wf-btn sm ${selectMode ? 'primary' : ''}`} aria-pressed={selectMode}
                     onClick={() => setSelectMode(v => !v)}>{selectMode ? 'Select mode' : 'Pan mode'}</button>
                   <button type="button" className="wf-btn sm" onClick={selectAll} disabled={!nodes.length && !edges.length}>Select all</button>
+                  <label className="wf-start-select">Konektor
+                    <select value={arrowMode} onChange={e => setArrowMode(e.target.value as ArrowKind | 'auto')}>
+                      <option value="auto">Otomatis</option>
+                      {Object.entries(ARROWS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                    </select>
+                  </label>
                   <span className="wf-stat">{functionNodeCount} functions · {areaCount} areas · {edges.length} edges</span>
                 </>}
                 <button type="button" className="wf-btn sm ghost" onClick={() => void rf.fitView({ padding: 0.25, duration: 300 })}>Fit</button>
@@ -1725,7 +1756,7 @@ function WorkflowEditor() {
           </> : selNode ? (
             <>
               <h3>{selectedArea ? 'Area Marker' : 'Node'}</h3>
-              <label className="wf-field">Label
+              <label className="wf-field">{selNode.data.kind === 'org' ? 'Nama' : 'Label'}
                 <input maxLength={120} value={selNode.data.label} onChange={e => patchNode(selNode.id, { label: e.target.value })} />
               </label>
               {selectedArea ? <>
@@ -1804,7 +1835,10 @@ function WorkflowEditor() {
                   </div>
                 );
               })()}
-              <label className="wf-field">Description
+              {selNode.data.kind === 'org' && <label className="wf-field">Jabatan
+                <input maxLength={120} value={selNode.data.jabatan ?? ''} onChange={e => patchNode(selNode.id, { jabatan: e.target.value })} />
+              </label>}
+              <label className="wf-field">{selNode.data.kind === 'org' ? 'Tugas (satu per baris)' : 'Description'}
                 <textarea rows={4} maxLength={1000} value={selNode.data.description ?? ''}
                   onChange={e => patchNode(selNode.id, { description: e.target.value })} />
               </label>
@@ -1820,6 +1854,11 @@ function WorkflowEditor() {
           ) : selEdge ? (
             <>
               <h3>Connection</h3>
+              <label className="wf-field">Jenis konektor
+                <select value={selEdge.data?.arrow ?? 'one'} onChange={e => patchEdge(selEdge.id, { arrow: arrowOf(e.target.value) })}>
+                  {Object.entries(ARROWS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+              </label>
               {graph.byNode.get(selEdge.source)?.data.kind === 'decision' ? <>
                 <label className="wf-field">Cabang Decision
                   <select value={branchOf(selEdge.data?.label) ?? ''}
@@ -2149,5 +2188,11 @@ const CSS = `
 .wf-starter-tags em{font-style:normal;font-size:10.5px;font-weight:600;padding:2px 7px;border-radius:99px;background:#eef2ff;color:#4338ca}
 .wf-starter-foot{margin:14px 0 0;color:var(--muted);font-size:11.5px}
 @media (max-width:520px){.wf-starter-grid{grid-template-columns:1fr}}
+/* Struktur organisasi */
+.wf-node.wf-kind-org{display:block;width:196px;padding:0;overflow:visible;text-align:center;border-top:4px solid var(--c)}
+.wf-org{padding:8px 10px}
+.wf-org-role{color:var(--c);font-size:11px;font-weight:700}
+.wf-org-name{font-size:14px;font-weight:700;color:var(--text);overflow-wrap:anywhere}
+.wf-org ul{margin:6px 0 0;padding:6px 0 0 14px;border-top:1px solid var(--line);text-align:left;color:var(--muted);font-size:11px;line-height:1.45;overflow-wrap:anywhere}
 @media (prefers-reduced-motion:reduce){.wf-float{animation:none}.wf-token{display:none}.wf-app .wf-node,.wf-app .wf-btn{transition:none}}
 `;
