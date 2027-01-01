@@ -6,7 +6,7 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from "react"
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import TransindoChatbot from "../components/TransindoChatbot";
-import Intro, { LoginBackground } from "../components/intro";
+import Intro from "../components/intro";
 import {
   Loader2,
   LayoutDashboard,
@@ -27,33 +27,69 @@ import {
   EyeOff,
   AlertCircle,
   CheckCircle2,
+  Check,
   Zap,
   Mail,
   Lock,
   ChevronDown,
+  MessageCircle,
+  ExternalLink,
+  User,
 } from "lucide-react";
 
 type DevStatus = "fullstack" | "frontend" | "dummy";
 
-type SubItem = { label: string; href: string; status?: DevStatus };
+type SubItem = { label: string; href: string; status?: DevStatus; locked?: boolean };
 
 type MenuItem = {
   label: string;
   href?: string;
   subItems?: SubItem[];
   status?: DevStatus;
+  locked?: boolean;
 };
 
 type AppUser = {
   id: string | number;
   name?: string;
+  username?: string;
   email?: string;
   authority?: string;
   phone?: string;
   password?: string;
+  updated_at?: string | null;
 };
 
 type IntroPhase = "idle" | "playing" | "reveal";
+type LoginMethod = "email" | "username";
+
+type StarParticle = {
+  angle: number;
+  radius: number;
+  speed: number;
+  size: number;
+  arm: number;
+  zOffset: number;
+  color: string;
+  alpha: number;
+  twinkleSpeed: number;
+  twinkleOffset: number;
+};
+
+type BoltPoint = { x: number; y: number };
+
+type LightningBolt = {
+  segments: BoltPoint[][];
+  life: number;
+  maxLife: number;
+  color: string;
+  width: number;
+};
+
+const PRODUCT_OPTIONS = ["IoT", "Produksi", "ERP", "RPA"] as const;
+type ProductOption = (typeof PRODUCT_OPTIONS)[number];
+
+const WHATSAPP_TARGET = "6285163657641";
 
 const STORAGE_KEYS = {
   loggedIn: "isLoggedIn",
@@ -95,86 +131,43 @@ const menuIcons: Record<string, React.ComponentType<{ className?: string }>> = {
 const getMenuTextColor = (status?: DevStatus, isSubMenu: boolean = false) => {
   switch (status) {
     case "fullstack":
-      return "text-emerald-600 hover:text-emerald-700 font-bold";
+      return "text-emerald-400 hover:text-emerald-300 font-bold";
     case "frontend":
-      return "text-amber-500 hover:text-amber-600 font-bold";
+      return "text-amber-400 hover:text-amber-300 font-bold";
     case "dummy":
-      return "text-slate-400 hover:text-slate-500 font-medium";
+      return "text-slate-500 hover:text-slate-400 font-medium";
     default:
       return isSubMenu
-        ? "text-slate-500 hover:text-indigo-600 font-medium"
-        : "text-slate-600 hover:text-indigo-600 font-semibold";
+        ? "text-slate-400 hover:text-cyan-300 font-medium"
+        : "text-slate-300 hover:text-cyan-300 font-semibold";
   }
 };
 
 const menuData: Record<string, MenuItem[]> = {
-  Dashboard: [
-    { label: "Production Monitoring", href: "/demo/dashboard/production_monitoring" },
-    { label: "Equipment Monitoring", href: "/demo/dashboard/equipment_monitoring" },
-    { label: "Quality", href: "/demo/dashboard/quality" },
-    { label: "Management", href: "/demo/dashboard/management" },
-  ],
-  IOT: [
-    { label: "OEE Manufacture", href: "/demo/iot/hmi_barcode" },
-    { label: "SCADA Robot", href: "/demo/iot/scada_robot" },
-    { label: "SCADA Vessel Separator", href: "/demo/iot/hmi_vessel" },
-    { label: "SCADA Boiler", href: "/demo/iot/hmi_boiler" },
-    { label: "IOT Power Monitoring", href: "/demo/iot/power_monitoring" },
-  ],
-  OQC: [
-    { label: "Pressure", href: "/demo/production/dummy" },
-    { label: "Humidity Testing", href: "/demo/production/dummy" },
-    { label: "Reject Sample", href: "/demo/production/dummy" },
-  ],
-  Stockpile: [
-    { label: "Production Plan", href: "/demo/stockpile/production_plan" },
-    { label: "Store", href: "/demo/production/dummy" },
-    { label: "Warehouse", href: "/demo/production/dummy" },
-    { label: "Truckscale", href: "/demo/production/dummy" },
-    { label: "Purchasing", href: "/demo/production/dummy" },
-    { label: "Stockyard", href: "/demo/production/dummy" },
-  ],
-  Maintenance: [
-    { label: "Overview Machine", href: "/demo/maintenance/overview_machine" },
-    { label: "My Task Today", href: "/demo/maintenance/myjob_today" },
-    { label: "Predictive Maintenance", href: "/demo/maintenance/predictive_maintenance" },
-    { label: "Corrective Maintenance", href: "/demo/maintenance/corrective_maintenance" },
-    { label: "Time Based Maintenance", href: "/demo/maintenance/timebased_maintenance" },
-    { label: "Lifetime Monitoring", href: "/demo/maintenance/lifetime_monitoring" },
-    { label: "RTU Device", href: "/demo/maintenance/rtu_device" },
-    { label: "Sparepart", href: "/demo/maintenance/sparepart" },
-    { label: "Maintenance Cost", href: "/maintenance/maintenance_cost" },
-  ],
-  HSE: [
-    { label: "Create Permit", href: "/production/dummy" },
-    { label: "Permit History", href: "/production/dummy" },
-    { label: "Genba", href: "/production/dummy" },
-    { label: "Visitor Form", href: "/production/register_user" },
-  ],
   Management: [
     {
       label: "Material",
-      subItems: [{ label: "Master Material", href: "/demo/management/material/1_master_material" }],
+      subItems: [{ label: "Master Material", href: "/management/management/material/1_master_material" }],
     },
     {
       label: "Project",
       subItems: [
-        { label: "Project Management", href: "/demo/management/new_project" },
-        { label: "Cost Analysis", href: "/demo/management/new_cost" },
+        { label: "Project Management", href: "/management/management/project/new_project" },
+        { label: "Cost Analysis", href: "/management/management/project/new_cost" },
       ],
     },
     {
       label: "Tools",
       subItems: [
-        { label: "Workflow", href: "/demo/management/workflow" },
-        { label: "Pdf Editor", href: "/demo/management/pdf_editor" },
+        { label: "Workflow", href: "/management/management/tools/workflow" },
+        { label: "Pdf Editor", href: "/management/management/tools/pdf_editor" },
       ],
     },
     {
       label: "User",
       subItems: [
-        { label: "User Register", href: "/demo/user/register" },
-        { label: "User Management", href: "/demo/user/user_management" },
+        { label: "User Register", href: "/management/user/register" },
+        { label: "User Management", href: "/management/user/user_management" },
       ],
     },
   ],
@@ -196,10 +189,30 @@ const resolveActiveMenu = (path: string, preferred: string | null, allowed: stri
 const findParentSubMenu = (items: MenuItem[] = [], path: string) =>
   items.find((i) => i.subItems?.some((s) => s.href === path))?.label ?? null;
 
-const inputClass =
-  "w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 transition-all";
+const getUsernameFromEmail = (email?: string) => {
+  if (!email) return "";
+  const cleaned = email.trim().toLowerCase();
+  const atIndex = cleaned.indexOf("@");
+  return atIndex > 0 ? cleaned.slice(0, atIndex) : cleaned;
+};
 
-const labelClass = "font-bold text-slate-600 uppercase tracking-wider text-[11px]";
+const buildDirectWhatsAppUrl = () => {
+  const template = [
+    "Halo Tim Transindo AIOT Studio, saya ingin mendaftar akun baru:",
+    "",
+    "- Nama: ",
+    "- Pekerjaan: ",
+    "- Produk yang diminati (IoT / Produksi / ERP / RPA): ",
+    "",
+    "Mohon informasi lebih lanjut. Terima kasih.",
+  ].join("\n");
+  return `https://wa.me/${WHATSAPP_TARGET}?text=${encodeURIComponent(template)}`;
+};
+
+const inputClass =
+  "w-full rounded-xl border border-slate-700/80 bg-slate-900/75 px-4 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:bg-slate-900 focus:border-cyan-400 focus:ring-4 focus:ring-cyan-500/20 transition-all";
+
+const labelClass = "font-bold text-slate-300 uppercase tracking-wider text-[11px]";
 
 const BrandMark = ({ className }: { className?: string }) => (
   <svg viewBox="0 0 24 24" fill="none" className={className} xmlns="http://www.w3.org/2000/svg">
@@ -218,6 +231,289 @@ const BrandMark = ({ className }: { className?: string }) => (
   </svg>
 );
 
+const ArtificialLightningGalaxy = () => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    let animationFrameId = 0;
+    let width = (canvas.width = window.innerWidth);
+    let height = (canvas.height = window.innerHeight);
+
+    const starColors = ["#38bdf8", "#818cf8", "#c084fc", "#e0f2fe", "#67e8f9", "#a78bfa"];
+    const starCount = 320;
+    const bgStarCount = 140;
+
+    const galaxyStars: StarParticle[] = Array.from({ length: starCount }, (_, i) => {
+      const arm = i % 4;
+      const radiusRatio = Math.pow(Math.random(), 0.72);
+      return {
+        angle: Math.random() * Math.PI * 2,
+        radius: 0.04 + radiusRatio * 0.56,
+        speed: 0.0005 + (1 - radiusRatio) * 0.0014,
+        size: 0.8 + Math.random() * 2.2,
+        arm,
+        zOffset: (Math.random() - 0.5) * 0.28,
+        color: starColors[Math.floor(Math.random() * starColors.length)],
+        alpha: 0.4 + Math.random() * 0.6,
+        twinkleSpeed: 0.015 + Math.random() * 0.035,
+        twinkleOffset: Math.random() * Math.PI * 2,
+      };
+    });
+
+    const bgStars = Array.from({ length: bgStarCount }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      size: 0.4 + Math.random() * 1.4,
+      alpha: 0.15 + Math.random() * 0.55,
+      phase: Math.random() * Math.PI * 2,
+      speed: 0.008 + Math.random() * 0.02,
+    }));
+
+    const bolts: LightningBolt[] = [];
+
+    const createBoltPath = (
+      x1: number,
+      y1: number,
+      x2: number,
+      y2: number,
+      displace: number,
+      depth: number
+    ): BoltPoint[] => {
+      if (depth <= 0) {
+        return [
+          { x: x1, y: y1 },
+          { x: x2, y: y2 },
+        ];
+      }
+      const midX = (x1 + x2) / 2 + (Math.random() - 0.5) * displace;
+      const midY = (y1 + y2) / 2 + (Math.random() - 0.5) * displace;
+      const left = createBoltPath(x1, y1, midX, midY, displace * 0.52, depth - 1);
+      const right = createBoltPath(midX, midY, x2, y2, displace * 0.52, depth - 1);
+      return [...left.slice(0, -1), ...right];
+    };
+
+    const spawnLightning = (cx: number, cy: number, maxR: number) => {
+      const startAngle = Math.random() * Math.PI * 2;
+      const startR = maxR * (0.04 + Math.random() * 0.18);
+      const endAngle = startAngle + (Math.random() - 0.5) * 2.1;
+      const endR = maxR * (0.45 + Math.random() * 0.55);
+
+      const x1 = cx + Math.cos(startAngle) * startR;
+      const y1 = cy + Math.sin(startAngle) * startR * 0.55;
+      const x2 = cx + Math.cos(endAngle) * endR;
+      const y2 = cy + Math.sin(endAngle) * endR * 0.62;
+
+      const mainPath = createBoltPath(x1, y1, x2, y2, 70, 5);
+      const segments: BoltPoint[][] = [mainPath];
+
+      const branchCount = 1 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < branchCount; i++) {
+        const idx = Math.floor(mainPath.length * (0.25 + Math.random() * 0.5));
+        const origin = mainPath[idx];
+        const bAngle = endAngle + (Math.random() - 0.5) * 1.4;
+        const bLen = maxR * (0.14 + Math.random() * 0.24);
+        const bx = origin.x + Math.cos(bAngle) * bLen;
+        const by = origin.y + Math.sin(bAngle) * bLen * 0.7;
+        segments.push(createBoltPath(origin.x, origin.y, bx, by, 35, 3));
+      }
+
+      const boltColors = ["#38bdf8", "#818cf8", "#22d3ee", "#c084fc"];
+      bolts.push({
+        segments,
+        life: 0,
+        maxLife: 16 + Math.floor(Math.random() * 18),
+        color: boltColors[Math.floor(Math.random() * boltColors.length)],
+        width: 1.2 + Math.random() * 1.4,
+      });
+    };
+
+    const handleResize = () => {
+      width = canvas.width = window.innerWidth;
+      height = canvas.height = window.innerHeight;
+    };
+
+    window.addEventListener("resize", handleResize);
+
+    let tick = 0;
+    let nextBoltIn = 18;
+
+    const render = () => {
+      tick += 1;
+      const cx = width * 0.5;
+      const cy = height * 0.5;
+      const maxR = Math.max(width, height) * 0.62;
+
+      ctx.fillStyle = "#030712";
+      ctx.fillRect(0, 0, width, height);
+
+      const nebula1 = ctx.createRadialGradient(cx, cy, 10, cx, cy, maxR * 0.72);
+      nebula1.addColorStop(0, "rgba(56, 189, 248, 0.22)");
+      nebula1.addColorStop(0.28, "rgba(99, 102, 241, 0.16)");
+      nebula1.addColorStop(0.62, "rgba(126, 34, 206, 0.09)");
+      nebula1.addColorStop(1, "rgba(3, 7, 18, 0)");
+      ctx.fillStyle = nebula1;
+      ctx.fillRect(0, 0, width, height);
+
+      const nebula2 = ctx.createRadialGradient(
+        cx + Math.cos(tick * 0.004) * width * 0.18,
+        cy + Math.sin(tick * 0.003) * height * 0.14,
+        10,
+        cx,
+        cy,
+        maxR * 0.55
+      );
+      nebula2.addColorStop(0, "rgba(34, 211, 238, 0.14)");
+      nebula2.addColorStop(0.5, "rgba(79, 70, 229, 0.08)");
+      nebula2.addColorStop(1, "rgba(3, 7, 18, 0)");
+      ctx.fillStyle = nebula2;
+      ctx.fillRect(0, 0, width, height);
+
+      for (let i = 0; i < bgStars.length; i++) {
+        const s = bgStars[i];
+        const a = s.alpha * (0.55 + 0.45 * Math.sin(tick * s.speed + s.phase));
+        ctx.fillStyle = `rgba(226, 232, 240, ${a.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(s.x * width, s.y * height, s.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(-0.18);
+
+      const ringNodes: BoltPoint[] = [];
+
+      for (let i = 0; i < galaxyStars.length; i++) {
+        const p = galaxyStars[i];
+        p.angle += p.speed;
+        const armAngle = p.arm * ((Math.PI * 2) / 4);
+        const spiralTwist = p.radius * 4.4;
+        const theta = p.angle + armAngle + spiralTwist;
+        const rx = Math.cos(theta) * p.radius * maxR;
+        const ry = Math.sin(theta) * p.radius * maxR * 0.42 + p.zOffset * maxR * 0.15;
+
+        const twinkle = 0.6 + 0.4 * Math.sin(tick * p.twinkleSpeed + p.twinkleOffset);
+        const alpha = p.alpha * twinkle;
+
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(rx, ry, p.size, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (i % 18 === 0 && p.radius > 0.12 && p.radius < 0.46) {
+          ringNodes.push({ x: rx, y: ry });
+        }
+      }
+
+      ctx.lineWidth = 0.7;
+      for (let i = 0; i < ringNodes.length; i++) {
+        for (let j = i + 1; j < ringNodes.length; j++) {
+          const dx = ringNodes[i].x - ringNodes[j].x;
+          const dy = ringNodes[i].y - ringNodes[j].y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 145) {
+            ctx.globalAlpha = (1 - dist / 145) * 0.18;
+            ctx.strokeStyle = "#38bdf8";
+            ctx.beginPath();
+            ctx.moveTo(ringNodes[i].x, ringNodes[i].y);
+            ctx.lineTo(ringNodes[j].x, ringNodes[j].y);
+            ctx.stroke();
+          }
+        }
+      }
+
+      ctx.globalAlpha = 1;
+      const coreGlow = ctx.createRadialGradient(0, 0, 2, 0, 0, 95);
+      coreGlow.addColorStop(0, "rgba(224, 242, 254, 0.95)");
+      coreGlow.addColorStop(0.22, "rgba(56, 189, 248, 0.65)");
+      coreGlow.addColorStop(0.55, "rgba(129, 140, 248, 0.2)");
+      coreGlow.addColorStop(1, "rgba(3, 7, 18, 0)");
+      ctx.fillStyle = coreGlow;
+      ctx.beginPath();
+      ctx.arc(0, 0, 95, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+
+      nextBoltIn -= 1;
+      if (nextBoltIn <= 0) {
+        spawnLightning(cx, cy, maxR);
+        if (Math.random() > 0.6) {
+          spawnLightning(cx, cy, maxR);
+        }
+        nextBoltIn = 22 + Math.floor(Math.random() * 44);
+      }
+
+      for (let i = bolts.length - 1; i >= 0; i--) {
+        const bolt = bolts[i];
+        bolt.life += 1;
+        const progress = bolt.life / bolt.maxLife;
+        if (progress >= 1) {
+          bolts.splice(i, 1);
+          continue;
+        }
+
+        const flicker = Math.random() > 0.25 ? 1 : 0.45;
+        const fade = (1 - progress) * flicker;
+
+        ctx.save();
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+
+        for (let s = 0; s < bolt.segments.length; s++) {
+          const pts = bolt.segments[s];
+          if (pts.length < 2) continue;
+
+          ctx.beginPath();
+          ctx.moveTo(pts[0].x, pts[0].y);
+          for (let p = 1; p < pts.length; p++) {
+            ctx.lineTo(pts[p].x, pts[p].y);
+          }
+
+          ctx.shadowBlur = 22;
+          ctx.shadowColor = bolt.color;
+          ctx.strokeStyle = bolt.color;
+          ctx.globalAlpha = fade * (s === 0 ? 0.9 : 0.6);
+          ctx.lineWidth = s === 0 ? bolt.width * 2.2 : bolt.width * 1.1;
+          ctx.stroke();
+
+          ctx.shadowBlur = 8;
+          ctx.shadowColor = "#ffffff";
+          ctx.strokeStyle = "#f0f9ff";
+          ctx.globalAlpha = fade * (s === 0 ? 0.95 : 0.65);
+          ctx.lineWidth = s === 0 ? bolt.width * 0.75 : bolt.width * 0.4;
+          ctx.stroke();
+        }
+
+        ctx.restore();
+      }
+
+      animationFrameId = window.requestAnimationFrame(render);
+    };
+
+    render();
+
+    return () => {
+      window.removeEventListener("resize", handleResize);
+      window.cancelAnimationFrame(animationFrameId);
+    };
+  }, []);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      className="pointer-events-none fixed inset-0 z-0 h-full w-full"
+      aria-hidden="true"
+    />
+  );
+};
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = normalizePath(usePathname() || "/");
@@ -234,29 +530,34 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   const [currentUser, setCurrentUser] = useState<AppUser | null>(null);
   const [introPhase, setIntroPhase] = useState<IntroPhase>("idle");
 
+  const [loginMethod, setLoginMethod] = useState<LoginMethod>("email");
   const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
 
   const [isRegisterModalOpen, setIsRegisterModalOpen] = useState(false);
-  const [registerForm, setRegisterForm] = useState({
+  const [registerForm, setRegisterForm] = useState<{
+    name: string;
+    job: string;
+    products: ProductOption[];
+  }>({
     name: "",
-    email: "",
-    phone: "",
-    password: "",
-    confirmPassword: "",
+    job: "",
+    products: [],
   });
-  const [registerLoading, setRegisterLoading] = useState(false);
   const [registerError, setRegisterError] = useState<string | null>(null);
   const [registerSuccess, setRegisterSuccess] = useState(false);
+  const [generatedWaUrl, setGeneratedWaUrl] = useState<string>("");
 
   const [usersLoading, setUsersLoading] = useState(false);
   const [totalUsers, setTotalUsers] = useState(0);
 
   const isAdmin = currentUser?.authority === "Admin";
   const currentMenu = activeMenu ?? DEFAULT_MENU;
+  const directWaUrl = useMemo(() => buildDirectWhatsAppUrl(), []);
 
   const allowedMenus = useMemo(
     () => Object.keys(menuData).filter((m) => !ADMIN_ONLY_MENUS.includes(m) || isAdmin),
@@ -319,6 +620,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   }, [isProfileOpen]);
 
   useEffect(() => {
+    if (!isRegisterModalOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && closeRegisterModal();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [isRegisterModalOpen]);
+
+  useEffect(() => {
     if (!isLoggedIn) return;
     const controller = new AbortController();
     (async () => {
@@ -364,6 +672,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         ? {
             NickName: currentUser.name ? currentUser.name.split(" ")[0] : "User",
             Full_Name: currentUser.name || "-",
+            Username: currentUser.username || getUsernameFromEmail(currentUser.email) || "-",
             Level: currentUser.authority || "User",
             Phone: currentUser.phone || "-",
             Email: currentUser.email || "-",
@@ -391,31 +700,79 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     setIntroPhase("idle");
   }, []);
 
+  const handleLoginMethodChange = (method: LoginMethod) => {
+    setLoginMethod(method);
+    setLoginError(null);
+  };
+
   const handleLogin = async (event: React.FormEvent) => {
     event.preventDefault();
     setLoginError(null);
 
-    if (!email.trim() || !password) {
-      setLoginError("Email dan kata sandi wajib diisi.");
+    const identifier = (loginMethod === "email" ? email : username).trim().toLowerCase();
+
+    if (!identifier || !password) {
+      setLoginError(
+        loginMethod === "email"
+          ? "Email dan kata sandi wajib diisi."
+          : "Username dan kata sandi wajib diisi."
+      );
       return;
     }
 
     setLoginLoading(true);
     try {
-      const response = await fetch("/api/users");
+      const response = await fetch("/api/users", { cache: "no-store" });
       const users = await response.json();
       if (!response.ok) throw new Error(users.error || "Gagal terhubung ke server.");
 
-      const foundUser = users.find(
-        (u: AppUser) => u.email?.toLowerCase() === email.trim().toLowerCase() && u.password === password
-      );
+      const userList: AppUser[] = Array.isArray(users) ? users : [];
+      const foundUser = userList.find((u) => {
+        if (u.password !== password) return false;
+
+        if (loginMethod === "email") {
+          return u.email?.trim().toLowerCase() === identifier;
+        }
+
+        const resolvedUsername = u.username?.trim()
+          ? u.username.trim().toLowerCase()
+          : getUsernameFromEmail(u.email);
+
+        return Boolean(resolvedUsername) && resolvedUsername === identifier;
+      });
 
       if (foundUser) {
-        persistLogin(foundUser);
-        setTotalUsers(users.length);
+        let loggedInUser: AppUser = {
+          ...foundUser,
+          username: foundUser.username?.trim() || getUsernameFromEmail(foundUser.email),
+        };
+
+        try {
+          const patchResponse = await fetch("/api/users", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: foundUser.id }),
+          });
+          if (patchResponse.ok) {
+            const updatedData = await patchResponse.json();
+            const updatedRow = Array.isArray(updatedData) ? updatedData[0] : updatedData;
+            if (updatedRow?.updated_at) {
+              loggedInUser = { ...loggedInUser, updated_at: updatedRow.updated_at };
+            }
+          }
+        } catch (patchError) {
+          console.error("Gagal memperbarui updated_at login:", patchError);
+        }
+
+        persistLogin(loggedInUser);
+        setTotalUsers(userList.length);
         router.push(DEFAULT_ROUTE);
       } else {
-        setLoginError("Email atau kata sandi yang Anda masukkan salah.");
+        setLoginError(
+          loginMethod === "email"
+            ? "Email atau kata sandi yang Anda masukkan salah."
+            : "Username atau kata sandi yang Anda masukkan salah."
+        );
       }
     } catch (err) {
       setLoginError(err instanceof Error ? err.message : "Terjadi kesalahan pada sistem.");
@@ -428,9 +785,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     const mockDevAdmin: AppUser = {
       id: "999-DEV",
       name: "Developer Admin",
+      username: "dev.admin",
       email: "dev.admin@teriothq.local",
       authority: "Admin",
       phone: "0812-DEV-MODE",
+      updated_at: new Date().toISOString(),
     };
     persistLogin(mockDevAdmin);
     setTotalUsers(1);
@@ -445,63 +804,76 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     localStorage.removeItem(STORAGE_KEYS.user);
     localStorage.removeItem(STORAGE_KEYS.activeMenu);
 
+    setLoginMethod("email");
     setEmail("");
+    setUsername("");
     setPassword("");
+    setLoginError(null);
     setActiveMenu(null);
     setIsSidebarOpen(false);
     setIsProfileOpen(false);
     router.push("/");
   };
 
+  const openRegisterModal = () => {
+    setRegisterError(null);
+    setRegisterSuccess(false);
+    setGeneratedWaUrl("");
+    setIsRegisterModalOpen(true);
+  };
+
   const closeRegisterModal = () => {
     setIsRegisterModalOpen(false);
     setRegisterSuccess(false);
     setRegisterError(null);
-    setRegisterForm({ name: "", email: "", phone: "", password: "", confirmPassword: "" });
+    setGeneratedWaUrl("");
+    setRegisterForm({ name: "", job: "", products: [] });
   };
 
-  const handleRegisterSubmit = async (event: React.FormEvent) => {
+  const toggleProductSelection = (product: ProductOption) => {
+    setRegisterForm((prev) => ({
+      ...prev,
+      products: prev.products.includes(product)
+        ? prev.products.filter((item) => item !== product)
+        : [...prev.products, product],
+    }));
+  };
+
+  const handleRegisterSubmit = (event: React.FormEvent) => {
     event.preventDefault();
     setRegisterError(null);
 
-    if (!registerForm.name.trim() || !registerForm.email.trim() || !registerForm.password) {
-      setRegisterError("Nama, email, dan kata sandi wajib diisi.");
+    const trimmedName = registerForm.name.trim();
+    const trimmedJob = registerForm.job.trim();
+
+    if (!trimmedName || !trimmedJob) {
+      setRegisterError("Nama lengkap dan pekerjaan wajib diisi.");
       return;
     }
-    if (registerForm.password !== registerForm.confirmPassword) {
-      setRegisterError("Kata sandi dan konfirmasi kata sandi tidak cocok.");
+
+    if (registerForm.products.length === 0) {
+      setRegisterError("Pilih minimal satu produk yang diminati.");
       return;
     }
 
-    setRegisterLoading(true);
-    try {
-      const payload = {
-        name: registerForm.name,
-        email: registerForm.email.trim().toLowerCase(),
-        phone: registerForm.phone,
-        password: registerForm.password,
-        authority: "User",
-      };
+    const message = [
+      "Halo Tim Transindo AIOT Studio, saya ingin mendaftar akun baru:",
+      "",
+      `- Nama: ${trimmedName}`,
+      `- Pekerjaan: ${trimmedJob}`,
+      `- Produk yang diminati: ${registerForm.products.join(", ")}`,
+      "",
+      "Mohon informasi lebih lanjut. Terima kasih.",
+    ].join("\n");
 
-      const response = await fetch("/api/users", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Gagal melakukan registrasi.");
-
-      setRegisterSuccess(true);
-      setRegisterForm({ name: "", email: "", phone: "", password: "", confirmPassword: "" });
-    } catch (err) {
-      setRegisterError(err instanceof Error ? err.message : "Terjadi kesalahan pada server.");
-    } finally {
-      setRegisterLoading(false);
-    }
+    const waUrl = `https://wa.me/${WHATSAPP_TARGET}?text=${encodeURIComponent(message)}`;
+    setGeneratedWaUrl(waUrl);
+    setRegisterSuccess(true);
+    window.open(waUrl, "_blank", "noopener,noreferrer");
   };
 
   return (
-    <html lang="en">
+    <html lang="en" className="dark">
       <head>
         <title>TRANSINDO AIOT STUDIO</title>
         <link
@@ -515,73 +887,112 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           }
           .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
           .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
-          .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
-          .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
-          .dark .custom-scrollbar::-webkit-scrollbar-thumb { background: #334155; }
-          .dark .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #475569; }
+          .custom-scrollbar::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+          .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #475569; }
           .no-scrollbar::-webkit-scrollbar { display: none; }
           .no-scrollbar { scrollbar-width: none; }
         `}</style>
       </head>
 
-      <body className="bg-slate-50 text-slate-900 font-sans antialiased mobile-zoom">
+      <body className="bg-slate-950 text-slate-100 font-sans antialiased mobile-zoom selection:bg-cyan-500/30 selection:text-cyan-200">
         {!isMounted ? (
-          <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-slate-50">
-            <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center shadow-lg shadow-indigo-200">
+          <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-slate-950">
+            <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-cyan-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-cyan-500/25">
               <Loader2 className="h-6 w-6 text-white animate-spin" />
             </div>
-            <span className="text-indigo-600 text-xs font-bold tracking-[0.3em] uppercase animate-pulse">
+            <span className="text-cyan-400 text-xs font-bold tracking-[0.3em] uppercase animate-pulse">
               Memuat Sistem...
             </span>
           </div>
         ) : !isLoggedIn ? (
-          <div className="min-h-screen flex items-center justify-center p-4 sm:p-6 relative overflow-hidden bg-slate-50">
-            <div className="pointer-events-none absolute -top-32 -left-32 h-96 w-96 rounded-full bg-indigo-300/30 blur-3xl" />
-            <div className="pointer-events-none absolute -bottom-32 -right-32 h-96 w-96 rounded-full bg-violet-300/30 blur-3xl" />
-            <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(#e2e8f0_1px,transparent_1px)] [background-size:22px_22px] opacity-60" />
-            <LoginBackground />
+          <div className="min-h-screen flex items-center justify-center p-4 sm:p-6 relative overflow-hidden bg-[#030712]">
+            <ArtificialLightningGalaxy />
+            <div className="pointer-events-none absolute -top-32 -left-32 h-96 w-96 rounded-full bg-cyan-500/15 blur-3xl" />
+            <div className="pointer-events-none absolute -bottom-32 -right-32 h-96 w-96 rounded-full bg-violet-600/20 blur-3xl" />
 
             <div className="relative z-10 w-full max-w-md">
-              <div className="bg-white/75 backdrop-blur-md border border-white/70 ring-1 ring-slate-200/70 p-8 sm:p-10 rounded-3xl shadow-2xl shadow-indigo-200/40">
+              <div className="bg-slate-950/65 backdrop-blur-xl border border-cyan-400/20 ring-1 ring-white/5 p-8 sm:p-10 rounded-3xl shadow-2xl shadow-cyan-950/60">
                 <div className="flex flex-col items-center text-center mb-8 select-none">
-                  <div className="h-16 w-16 mb-4 rounded-2xl bg-slate-900/5 dark:bg-white/5 border border-slate-200/80 dark:border-slate-800/80 flex items-center justify-center shadow-lg shadow-cyan-500/10">
-                    <BrandMark className="w-10 h-10 drop-shadow-[0_4px_12px_rgba(56,189,248,0.3)]" />
+                  <div className="h-16 w-16 mb-4 rounded-2xl bg-slate-900/90 border border-cyan-500/30 flex items-center justify-center shadow-lg shadow-cyan-500/20">
+                    <BrandMark className="w-10 h-10 drop-shadow-[0_4px_14px_rgba(56,189,248,0.45)]" />
                   </div>
 
                   <h1 className="flex flex-col items-center leading-none">
-                    <span className="text-2xl sm:text-3xl font-extrabold tracking-wider bg-gradient-to-r from-cyan-500 via-blue-600 to-indigo-600 bg-clip-text text-transparent">
+                    <span className="text-2xl sm:text-3xl font-extrabold tracking-wider bg-gradient-to-r from-cyan-300 via-blue-400 to-violet-400 bg-clip-text text-transparent">
                       TRANSINDO
                     </span>
-                    <span className="mt-1.5 text-xs sm:text-sm font-bold tracking-[0.26em] bg-gradient-to-r from-slate-500 via-cyan-600 to-blue-600 dark:from-slate-400 dark:via-cyan-400 dark:to-blue-400 bg-clip-text text-transparent uppercase">
+                    <span className="mt-1.5 text-xs sm:text-sm font-bold tracking-[0.26em] bg-gradient-to-r from-slate-300 via-cyan-300 to-indigo-400 bg-clip-text text-transparent uppercase">
                       AIOT STUDIO
                     </span>
                   </h1>
 
-                  <p className="mt-3 text-sm text-slate-500 dark:text-slate-400 font-medium">
-                    Silakan masuk untuk mengakses sistem.
+                  <p className="mt-3 text-sm text-slate-400 font-medium">
+                    Silakan masuk menggunakan email atau username.
                   </p>
                 </div>
 
                 {loginError && (
-                  <div className="mb-6 flex items-start gap-3 rounded-xl bg-red-50 border border-red-200 p-4 text-sm text-red-600 animate-in fade-in slide-in-from-top-2 duration-300">
-                    <AlertCircle className="h-5 w-5 shrink-0" />
+                  <div className="mb-6 flex items-start gap-3 rounded-xl bg-red-950/60 border border-red-500/40 p-4 text-sm text-red-300 animate-in fade-in slide-in-from-top-2 duration-300">
+                    <AlertCircle className="h-5 w-5 shrink-0 text-red-400" />
                     <p className="font-semibold">{loginError}</p>
                   </div>
                 )}
 
                 <form onSubmit={handleLogin} className="flex flex-col gap-5">
+                  <div className="flex flex-col gap-2">
+                    <span className={labelClass}>Masuk Dengan</span>
+                    <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-900/90 p-1 border border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => handleLoginMethodChange("email")}
+                        className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition-all ${
+                          loginMethod === "email"
+                            ? "bg-slate-800 text-cyan-300 shadow-sm ring-1 ring-cyan-500/30"
+                            : "text-slate-400 hover:text-slate-200"
+                        }`}
+                      >
+                        <Mail className="h-3.5 w-3.5" />
+                        Email
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleLoginMethodChange("username")}
+                        className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition-all ${
+                          loginMethod === "username"
+                            ? "bg-slate-800 text-cyan-300 shadow-sm ring-1 ring-cyan-500/30"
+                            : "text-slate-400 hover:text-slate-200"
+                        }`}
+                      >
+                        <User className="h-3.5 w-3.5" />
+                        Username
+                      </button>
+                    </div>
+                  </div>
+
                   <label className="flex flex-col gap-2 text-sm">
-                    <span className={labelClass}>Alamat Email</span>
+                    <span className={labelClass}>
+                      {loginMethod === "email" ? "Alamat Email" : "Username"}
+                    </span>
                     <div className="relative">
-                      <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                      {loginMethod === "email" ? (
+                        <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+                      ) : (
+                        <User className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+                      )}
                       <input
-                        type="email"
+                        type={loginMethod === "email" ? "email" : "text"}
                         required
-                        autoComplete="email"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
+                        autoComplete={loginMethod === "email" ? "email" : "username"}
+                        value={loginMethod === "email" ? email : username}
+                        onChange={(e) =>
+                          loginMethod === "email"
+                            ? setEmail(e.target.value)
+                            : setUsername(e.target.value)
+                        }
                         className={`${inputClass} pl-10 py-3`}
-                        placeholder="contoh@email.com"
+                        placeholder={
+                          loginMethod === "email" ? "contoh@email.com" : "contoh: budi.santoso"
+                        }
                       />
                     </div>
                   </label>
@@ -589,7 +1000,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                   <label className="flex flex-col gap-2 text-sm">
                     <span className={labelClass}>Kata Sandi</span>
                     <div className="relative">
-                      <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                      <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
                       <input
                         type={showPassword ? "text" : "password"}
                         required
@@ -602,7 +1013,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                       <button
                         type="button"
                         onClick={() => setShowPassword((v) => !v)}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-slate-400 hover:text-cyan-300 hover:bg-slate-800 transition-colors"
                         title={showPassword ? "Sembunyikan" : "Tampilkan"}
                       >
                         {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -614,7 +1025,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                     <button
                       type="submit"
                       disabled={loginLoading}
-                      className="w-full rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-indigo-200 hover:shadow-xl hover:shadow-indigo-300 hover:-translate-y-0.5 active:translate-y-0 disabled:opacity-70 disabled:cursor-not-allowed disabled:hover:translate-y-0 transition-all flex justify-center items-center uppercase tracking-wider"
+                      className="w-full rounded-xl bg-gradient-to-r from-cyan-500 via-blue-600 to-violet-600 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-cyan-500/25 hover:shadow-xl hover:shadow-cyan-400/35 hover:-translate-y-0.5 active:translate-y-0 disabled:opacity-70 disabled:cursor-not-allowed disabled:hover:translate-y-0 transition-all flex justify-center items-center uppercase tracking-wider"
                     >
                       {loginLoading ? (
                         <span className="flex items-center gap-2">
@@ -629,104 +1040,201 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                       <button
                         type="button"
                         onClick={handleBypassLogin}
-                        className="w-full rounded-xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-xs font-bold text-amber-700 hover:bg-amber-100 transition-all flex justify-center items-center gap-2 uppercase tracking-wider"
+                        className="w-full rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-2.5 text-xs font-bold text-amber-300 hover:bg-amber-500/20 transition-all flex justify-center items-center gap-2 uppercase tracking-wider"
                       >
                         <Zap className="h-3.5 w-3.5" /> Bypass Dev Login (Admin)
                       </button>
                     )}
 
                     <div className="flex items-center gap-3 my-1">
-                      <div className="h-px flex-1 bg-slate-200" />
-                      <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">atau</span>
-                      <div className="h-px flex-1 bg-slate-200" />
+                      <div className="h-px flex-1 bg-slate-800" />
+                      <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500">atau</span>
+                      <div className="h-px flex-1 bg-slate-800" />
                     </div>
 
-                    <a
-                      href="https://transindomu.com/production/contact"
-                      className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2.5 text-xs font-bold text-slate-700 hover:border-indigo-300 hover:text-indigo-700 hover:bg-indigo-50 transition-all flex justify-center items-center shadow-sm"
+                    <button
+                      type="button"
+                      onClick={openRegisterModal}
+                      className="w-full rounded-xl bg-slate-900/80 border border-slate-700/80 px-3 py-2.5 text-xs font-bold text-slate-200 hover:border-emerald-500/50 hover:text-emerald-300 hover:bg-emerald-950/40 transition-all flex justify-center items-center gap-2 shadow-sm"
                     >
+                      <MessageCircle className="h-4 w-4 text-emerald-400" />
                       Belum punya akun? Daftar Sekarang
-                    </a>
+                    </button>
                   </div>
                 </form>
               </div>
-              <p className="mt-6 text-center text-[11px] font-medium text-slate-400">
+              <p className="mt-6 text-center text-[11px] font-medium text-slate-400/80">
                 © {new Date().getFullYear()} TRANSINDO · All rights reserved
               </p>
             </div>
 
             {isRegisterModalOpen && (
-              <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-in fade-in duration-200">
-                <div className="w-full max-w-md relative max-h-[90vh] overflow-y-auto custom-scrollbar rounded-3xl bg-white border border-slate-200 shadow-2xl">
+              <div
+                className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-200"
+                onClick={closeRegisterModal}
+              >
+                <div
+                  className="w-full max-w-md relative max-h-[90vh] overflow-y-auto custom-scrollbar rounded-3xl bg-slate-900 border border-slate-700/80 shadow-2xl shadow-black/60"
+                  onClick={(e) => e.stopPropagation()}
+                >
                   <button
+                    type="button"
                     onClick={closeRegisterModal}
-                    className="absolute top-4 right-4 p-2 text-slate-400 hover:text-slate-700 transition-colors rounded-full hover:bg-slate-100 z-10"
+                    className="absolute top-4 right-4 p-2 text-slate-400 hover:text-slate-100 transition-colors rounded-full hover:bg-slate-800 z-10"
+                    aria-label="Tutup modal"
                   >
                     <X className="h-5 w-5" />
                   </button>
 
                   {registerSuccess ? (
-                    <div className="p-8 text-center flex flex-col items-center gap-6 animate-in zoom-in-95 duration-300">
-                      <div className="flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 border border-emerald-200 mt-4">
-                        <CheckCircle2 className="h-8 w-8 text-emerald-600" />
+                    <div className="p-8 text-center flex flex-col items-center gap-5 animate-in zoom-in-95 duration-300">
+                      <div className="flex h-16 w-16 items-center justify-center rounded-full bg-emerald-500/15 border border-emerald-500/30 mt-2">
+                        <CheckCircle2 className="h-8 w-8 text-emerald-400" />
                       </div>
                       <div className="space-y-2">
-                        <h2 className="text-2xl font-extrabold tracking-tight text-slate-900">Registrasi Berhasil!</h2>
-                        <p className="text-slate-500 text-sm font-medium">
-                          Akun Anda telah berhasil dibuat. Silakan masuk menggunakan email dan kata sandi yang telah Anda daftarkan.
+                        <h2 className="text-xl font-extrabold tracking-tight text-slate-100">
+                          Formulir Siap Dikirim ke WhatsApp
+                        </h2>
+                        <p className="text-slate-400 text-sm font-medium">
+                          WhatsApp ke nomor <span className="font-semibold text-slate-200">085163657641</span> telah dibuka dengan data Anda. Silakan tekan tombol Kirim di aplikasi WhatsApp.
                         </p>
                       </div>
-                      <button
-                        onClick={closeRegisterModal}
-                        className="mt-2 w-full rounded-xl bg-indigo-600 text-white px-4 py-3 text-sm font-bold hover:bg-indigo-700 transition-colors shadow-md"
-                      >
-                        Tutup & Menuju Halaman Masuk
-                      </button>
+
+                      <div className="w-full flex flex-col gap-2.5 mt-1">
+                        <a
+                          href={generatedWaUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 text-white px-4 py-3 text-sm font-bold hover:bg-emerald-500 transition-colors shadow-md shadow-emerald-950/60"
+                        >
+                          <MessageCircle className="h-4 w-4" />
+                          Buka WhatsApp Sekarang
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={closeRegisterModal}
+                          className="w-full rounded-xl bg-slate-800 text-slate-200 px-4 py-2.5 text-sm font-semibold hover:bg-slate-700 transition-colors"
+                        >
+                          Tutup
+                        </button>
+                      </div>
                     </div>
                   ) : (
-                    <div className="p-8 flex flex-col gap-6 animate-in zoom-in-95 duration-300">
-                      <div className="flex flex-col gap-2 text-center mt-2">
-                        <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">Buat Akun Baru</h1>
-                        <p className="text-sm text-slate-500 font-medium">Lengkapi data di bawah ini untuk mendaftar.</p>
+                    <div className="p-7 sm:p-8 flex flex-col gap-5 animate-in zoom-in-95 duration-300">
+                      <div className="flex flex-col gap-1.5 text-center mt-1">
+                        <div className="mx-auto mb-1 h-12 w-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center">
+                          <MessageCircle className="h-6 w-6 text-emerald-400" />
+                        </div>
+                        <h2 className="text-xl font-extrabold tracking-tight text-slate-100">
+                          Daftar Akun Baru
+                        </h2>
+                        <p className="text-sm text-slate-400">
+                          Isi formulir singkat di bawah, data akan diteruskan otomatis ke WhatsApp admin (<span className="font-semibold text-slate-200">085163657641</span>).
+                        </p>
                       </div>
 
                       {registerError && (
-                        <div className="flex items-start gap-3 rounded-xl bg-red-50 border border-red-200 p-4 text-sm text-red-600 font-semibold">
-                          <AlertCircle className="h-5 w-5 shrink-0" />
-                          {registerError}
+                        <div className="flex items-start gap-2.5 rounded-xl bg-red-950/60 border border-red-500/40 p-3.5 text-xs text-red-300 font-semibold">
+                          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-red-400" />
+                          <span>{registerError}</span>
                         </div>
                       )}
 
                       <form onSubmit={handleRegisterSubmit} className="flex flex-col gap-4">
-                        {[
-                          { key: "name", label: "Nama Lengkap", type: "text", required: true },
-                          { key: "email", label: "Alamat Email", type: "email", required: true },
-                          { key: "phone", label: "Nomor Telepon", type: "tel", required: false },
-                          { key: "password", label: "Kata Sandi", type: "password", required: true },
-                          { key: "confirmPassword", label: "Konfirmasi Kata Sandi", type: "password", required: true },
-                        ].map((f) => (
-                          <label key={f.key} className="flex flex-col gap-2 text-sm">
-                            <span className={labelClass}>
-                              {f.label} {f.required && <span className="text-red-500">*</span>}
-                            </span>
+                        <label className="flex flex-col gap-1.5 text-sm">
+                          <span className={labelClass}>
+                            Nama Lengkap <span className="text-red-400">*</span>
+                          </span>
+                          <div className="relative">
+                            <User className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
                             <input
-                              type={f.type}
-                              required={f.required}
-                              value={registerForm[f.key as keyof typeof registerForm]}
-                              onChange={(e) => setRegisterForm({ ...registerForm, [f.key]: e.target.value })}
-                              className={inputClass}
+                              type="text"
+                              required
+                              value={registerForm.name}
+                              onChange={(e) => setRegisterForm({ ...registerForm, name: e.target.value })}
+                              placeholder="Masukkan nama Anda"
+                              className={`${inputClass} pl-10`}
                             />
-                          </label>
-                        ))}
+                          </div>
+                        </label>
+
+                        <label className="flex flex-col gap-1.5 text-sm">
+                          <span className={labelClass}>
+                            Pekerjaan / Jabatan <span className="text-red-400">*</span>
+                          </span>
+                          <div className="relative">
+                            <Briefcase className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+                            <input
+                              type="text"
+                              required
+                              value={registerForm.job}
+                              onChange={(e) => setRegisterForm({ ...registerForm, job: e.target.value })}
+                              placeholder="Contoh: Engineering Manager / Staff Produksi"
+                              className={`${inputClass} pl-10`}
+                            />
+                          </div>
+                        </label>
+
+                        <div className="flex flex-col gap-2 text-sm">
+                          <span className={labelClass}>
+                            Produk yang Diminati <span className="text-red-400">*</span>
+                          </span>
+                          <div className="grid grid-cols-2 gap-2.5">
+                            {PRODUCT_OPTIONS.map((product) => {
+                              const selected = registerForm.products.includes(product);
+                              return (
+                                <button
+                                  key={product}
+                                  type="button"
+                                  onClick={() => toggleProductSelection(product)}
+                                  className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-sm font-semibold transition-all ${
+                                    selected
+                                      ? "bg-cyan-500/15 border-cyan-400 text-cyan-200 ring-2 ring-cyan-500/20"
+                                      : "bg-slate-800/70 border-slate-700 text-slate-300 hover:bg-slate-800 hover:border-slate-600"
+                                  }`}
+                                >
+                                  <span>{product}</span>
+                                  <span
+                                    className={`h-4 w-4 rounded-md border flex items-center justify-center ${
+                                      selected
+                                        ? "bg-cyan-500 border-cyan-400 text-slate-950"
+                                        : "border-slate-600 bg-slate-900"
+                                    }`}
+                                  >
+                                    {selected && <Check className="h-3 w-3" />}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
 
                         <button
                           type="submit"
-                          disabled={registerLoading}
-                          className="mt-3 w-full rounded-xl bg-indigo-600 text-white px-4 py-3 text-sm font-bold hover:bg-indigo-700 shadow-md disabled:opacity-70 disabled:cursor-not-allowed transition-all flex justify-center items-center gap-2"
+                          className="mt-2 w-full rounded-xl bg-emerald-600 text-white px-4 py-3 text-sm font-bold hover:bg-emerald-500 shadow-md shadow-emerald-950/60 transition-all flex justify-center items-center gap-2"
                         >
-                          {registerLoading && <Loader2 className="h-4 w-4 animate-spin" />}
-                          {registerLoading ? "Memproses..." : "Daftar Sekarang"}
+                          <MessageCircle className="h-4 w-4" />
+                          Kirim Formulir ke WhatsApp
                         </button>
+
+                        <div className="flex items-center gap-3">
+                          <div className="h-px flex-1 bg-slate-800" />
+                          <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500">
+                            atau
+                          </span>
+                          <div className="h-px flex-1 bg-slate-800" />
+                        </div>
+
+                        <a
+                          href={directWaUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-full rounded-xl border border-slate-700 bg-slate-800/70 hover:bg-slate-800 text-slate-200 px-4 py-2.5 text-xs font-semibold transition-all flex justify-center items-center gap-1.5"
+                        >
+                          Langsung Buka WhatsApp &amp; Isi Format di Chat
+                          <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
+                        </a>
                       </form>
                     </div>
                   )}
@@ -736,12 +1244,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           </div>
         ) : (
           <>
-            <div className="min-h-screen bg-slate-50 flex flex-col" style={INTRO_STYLES[introPhase]}>
-              <header className="sticky top-0 z-40 w-full border-b border-slate-200 bg-white/85 backdrop-blur-md shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+            <div className="min-h-screen bg-slate-950 flex flex-col" style={INTRO_STYLES[introPhase]}>
+              <header className="sticky top-0 z-40 w-full border-b border-slate-800/90 bg-slate-900/85 backdrop-blur-md shadow-[0_1px_12px_rgba(0,0,0,0.45)]">
                 <div className="w-full px-3 md:px-6 h-16 flex items-center justify-between gap-3 md:gap-6">
                   <div className="flex items-center gap-2 md:gap-3 shrink-0">
                     <button
-                      className="md:hidden text-slate-500 hover:text-indigo-600 transition-colors p-2 rounded-lg hover:bg-slate-100"
+                      className="md:hidden text-slate-400 hover:text-cyan-300 transition-colors p-2 rounded-lg hover:bg-slate-800"
                       onClick={() => setIsSidebarOpen(true)}
                       aria-label="Buka menu"
                     >
@@ -749,7 +1257,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                     </button>
 
                     <button
-                      className="hidden md:flex items-center justify-center text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 transition-colors p-2 rounded-lg border border-slate-200 hover:border-indigo-200"
+                      className="hidden md:flex items-center justify-center text-slate-400 hover:text-cyan-300 hover:bg-slate-800 transition-colors p-2 rounded-lg border border-slate-800 hover:border-cyan-500/40"
                       onClick={toggleSidebarCollapse}
                       title={isSidebarCollapsed ? "Tampilkan Sidebar" : "Sembunyikan Sidebar"}
                     >
@@ -758,14 +1266,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 
                     <Link href={DEFAULT_ROUTE} className="flex items-center gap-3 group select-none">
                       <div className="relative h-9 w-9 flex items-center justify-center group-hover:scale-105 transition-transform duration-300">
-                        <BrandMark className="w-8 h-8 drop-shadow-[0_2px_8px_rgba(56,189,248,0.28)]" />
+                        <BrandMark className="w-8 h-8 drop-shadow-[0_2px_10px_rgba(56,189,248,0.4)]" />
                       </div>
 
                       <div className="hidden sm:flex flex-col leading-none">
-                        <span className="text-base md:text-lg font-extrabold tracking-wider bg-gradient-to-r from-cyan-400 via-blue-500 to-indigo-500 bg-clip-text text-transparent">
+                        <span className="text-base md:text-lg font-extrabold tracking-wider bg-gradient-to-r from-cyan-300 via-blue-400 to-violet-400 bg-clip-text text-transparent">
                           TRANSINDO
                         </span>
-                        <span className="mt-0.5 text-[10px] md:text-[11px] font-bold tracking-[0.22em] bg-gradient-to-r from-slate-500 via-cyan-500 to-blue-500 dark:from-slate-400 dark:via-cyan-400 dark:to-blue-400 bg-clip-text text-transparent uppercase">
+                        <span className="mt-0.5 text-[10px] md:text-[11px] font-bold tracking-[0.22em] bg-gradient-to-r from-slate-300 via-cyan-300 to-indigo-400 bg-clip-text text-transparent uppercase">
                           AIOT STUDIO
                         </span>
                       </div>
@@ -783,11 +1291,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                           onClick={() => handleHeaderMenuClick(menu)}
                           className={`relative flex items-center gap-1.5 whitespace-nowrap py-2 px-3 rounded-lg text-[11px] md:text-xs font-bold uppercase tracking-wider transition-all duration-200 ${
                             isActive
-                              ? "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-100"
-                              : "text-slate-500 hover:text-indigo-600 hover:bg-slate-50"
+                              ? "bg-cyan-500/15 text-cyan-300 ring-1 ring-cyan-500/30"
+                              : "text-slate-400 hover:text-cyan-300 hover:bg-slate-800/70"
                           }`}
                         >
-                          <Icon className={`h-4 w-4 ${isActive ? "text-indigo-600" : "text-slate-400"}`} />
+                          <Icon className={`h-4 w-4 ${isActive ? "text-cyan-300" : "text-slate-500"}`} />
                           {menu}
                         </button>
                       );
@@ -795,10 +1303,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                   </nav>
 
                   <div className="flex items-center gap-2 md:gap-3 shrink-0">
-                    <div className="hidden lg:flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-emerald-700 px-3 py-1.5 rounded-full text-[11px] font-bold uppercase tracking-wider">
+                    <div className="hidden lg:flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 px-3 py-1.5 rounded-full text-[11px] font-bold uppercase tracking-wider">
                       <span className="relative flex h-2 w-2">
                         <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75 animate-ping" />
-                        <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+                        <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
                       </span>
                       <Users className="h-3.5 w-3.5" />
                       <span>{usersLoading ? "..." : `${totalUsers} Users`}</span>
@@ -811,16 +1319,16 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                           onClick={() => setIsProfileOpen((v) => !v)}
                           className={`flex items-center gap-2 border transition-all duration-200 pl-1 pr-2 md:pr-3 py-1 rounded-full shadow-sm ${
                             isProfileOpen
-                              ? "border-indigo-300 bg-indigo-50"
-                              : "border-slate-200 bg-white hover:border-indigo-300 hover:bg-indigo-50"
+                              ? "border-cyan-500/50 bg-slate-800"
+                              : "border-slate-700/80 bg-slate-900 hover:border-cyan-500/40 hover:bg-slate-800"
                           }`}
                         >
-                          <div className="w-8 h-8 flex items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 text-white font-bold text-xs uppercase">
+                          <div className="w-8 h-8 flex items-center justify-center rounded-full bg-gradient-to-br from-cyan-500 to-violet-600 text-white font-bold text-xs uppercase">
                             {activeUser.NickName.charAt(0)}
                           </div>
                           <div className="text-left leading-tight hidden sm:block">
-                            <div className="text-xs font-bold text-slate-800 capitalize">{activeUser.NickName}</div>
-                            <div className="text-[10px] text-slate-500 font-semibold uppercase tracking-wider">{activeUser.Level}</div>
+                            <div className="text-xs font-bold text-slate-100 capitalize">{activeUser.NickName}</div>
+                            <div className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider">{activeUser.Level}</div>
                           </div>
                           <ChevronDown
                             className={`h-3.5 w-3.5 text-slate-400 transition-transform ${isProfileOpen ? "rotate-180" : ""}`}
@@ -828,34 +1336,35 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                         </button>
 
                         {isProfileOpen && (
-                          <div className="absolute right-0 mt-2 w-64 bg-white rounded-2xl shadow-xl shadow-slate-200/80 border border-slate-200 z-50 overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
-                            <div className="flex items-center gap-3 p-4 bg-gradient-to-br from-indigo-50 to-violet-50 border-b border-slate-100">
-                              <div className="w-10 h-10 flex items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 text-white font-bold text-sm uppercase shadow">
+                          <div className="absolute right-0 mt-2 w-64 bg-slate-900 rounded-2xl shadow-2xl shadow-black/60 border border-slate-700/80 z-50 overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
+                            <div className="flex items-center gap-3 p-4 bg-gradient-to-br from-slate-800/90 to-indigo-950/60 border-b border-slate-800">
+                              <div className="w-10 h-10 flex items-center justify-center rounded-full bg-gradient-to-br from-cyan-500 to-violet-600 text-white font-bold text-sm uppercase shadow">
                                 {activeUser.NickName.charAt(0)}
                               </div>
                               <div className="min-w-0">
-                                <div className="text-sm font-bold text-slate-900 truncate">{activeUser.Full_Name}</div>
-                                <span className="inline-block mt-0.5 rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-indigo-700">
+                                <div className="text-sm font-bold text-slate-100 truncate">{activeUser.Full_Name}</div>
+                                <span className="inline-block mt-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-cyan-300">
                                   {activeUser.Level}
                                 </span>
                               </div>
                             </div>
                             <div className="p-4 space-y-3 text-xs">
                               {[
+                                ["Username", activeUser.Username],
                                 ["Email", activeUser.Email],
                                 ["Phone", activeUser.Phone],
                                 ["ID", activeUser.ID_no],
                               ].map(([k, v]) => (
                                 <div key={k} className="flex flex-col gap-0.5">
-                                  <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">{k}</span>
-                                  <span className="text-slate-800 font-semibold truncate">{v}</span>
+                                  <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">{k}</span>
+                                  <span className="text-slate-200 font-semibold truncate">{v}</span>
                                 </div>
                               ))}
                             </div>
-                            <div className="border-t border-slate-100 p-2">
+                            <div className="border-t border-slate-800 p-2">
                               <button
                                 onClick={handleLogout}
-                                className="w-full flex items-center gap-2 px-3 py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider text-red-600 hover:bg-red-50 transition-colors"
+                                className="w-full flex items-center gap-2 px-3 py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider text-red-400 hover:bg-red-500/10 hover:text-red-300 transition-colors"
                               >
                                 <LogOut className="h-4 w-4" /> Logout
                               </button>
@@ -871,13 +1380,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <div className="flex flex-1 relative">
                 {isSidebarOpen && (
                   <div
-                    className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-40 md:hidden animate-in fade-in duration-200"
+                    className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 md:hidden animate-in fade-in duration-200"
                     onClick={() => setIsSidebarOpen(false)}
                   />
                 )}
 
                 <aside
-                  className={`fixed inset-y-0 left-0 z-50 w-72 bg-white border-r border-slate-200 shadow-xl md:shadow-none
+                  className={`fixed inset-y-0 left-0 z-50 w-72 bg-slate-900 border-r border-slate-800 shadow-2xl shadow-black/50 md:shadow-none
                     md:sticky md:top-16 md:bottom-auto md:z-30 md:h-[calc(100vh-4rem)] md:translate-x-0 shrink-0 overflow-hidden
                     transition-all duration-300 ease-in-out
                     ${isSidebarCollapsed ? "md:w-0 md:border-r-0" : "md:w-64"}
@@ -890,18 +1399,18 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                         {(() => {
                           const Icon = menuIcons[currentMenu] ?? LayoutDashboard;
                           return (
-                            <div className="h-8 w-8 rounded-lg bg-indigo-50 ring-1 ring-indigo-100 flex items-center justify-center">
-                              <Icon className="h-4 w-4 text-indigo-600" />
+                            <div className="h-8 w-8 rounded-lg bg-cyan-500/15 ring-1 ring-cyan-500/30 flex items-center justify-center">
+                              <Icon className="h-4 w-4 text-cyan-300" />
                             </div>
                           );
                         })()}
                         <div className="leading-tight">
-                          <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Menu</p>
-                          <h2 className="text-sm font-extrabold text-slate-800">{currentMenu}</h2>
+                          <p className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Menu</p>
+                          <h2 className="text-sm font-extrabold text-slate-100">{currentMenu}</h2>
                         </div>
                       </div>
                       <button
-                        className="md:hidden text-slate-400 hover:text-slate-700 p-1.5 bg-slate-100 rounded-lg"
+                        className="md:hidden text-slate-400 hover:text-slate-100 p-1.5 bg-slate-800 rounded-lg"
                         onClick={() => setIsSidebarOpen(false)}
                         aria-label="Tutup menu"
                       >
@@ -909,10 +1418,24 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                       </button>
                     </div>
 
-                    <div className="mx-4 mb-3 h-px bg-slate-100" />
+                    <div className="mx-4 mb-3 h-px bg-slate-800" />
 
                     <nav className="flex-1 overflow-y-auto space-y-1 px-3 pb-6 custom-scrollbar">
                       {menuData[currentMenu]?.map((item, index) => {
+                        if (item.locked) {
+                          return (
+                            <div
+                              key={`${item.label}-${index}`}
+                              aria-disabled="true"
+                              title="Fitur terkunci"
+                              className="flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium text-slate-500 opacity-60 cursor-not-allowed select-none"
+                            >
+                              <span>{item.label}</span>
+                              <Lock className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                            </div>
+                          );
+                        }
+
                         if (item.subItems) {
                           const isExpanded = expandedMenu === item.label;
                           const hasActiveChild = item.subItems.some((s) => s.href === pathname);
@@ -922,14 +1445,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                                 onClick={() => toggleSubMenu(item.label)}
                                 className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg transition-all duration-200 text-sm ${
                                   hasActiveChild
-                                    ? "text-indigo-700 font-bold bg-indigo-50/60"
-                                    : `hover:bg-slate-50 ${getMenuTextColor(item.status, false)}`
+                                    ? "text-cyan-300 font-bold bg-cyan-500/10"
+                                    : `hover:bg-slate-800/70 ${getMenuTextColor(item.status, false)}`
                                 }`}
                               >
                                 <span>{item.label}</span>
                                 <ChevronRight
                                   className={`h-4 w-4 transition-transform duration-200 ${
-                                    isExpanded ? "rotate-90 text-indigo-600" : "text-slate-400"
+                                    isExpanded ? "rotate-90 text-cyan-300" : "text-slate-500"
                                   }`}
                                 />
                               </button>
@@ -940,8 +1463,21 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                                 }`}
                               >
                                 <div className="overflow-hidden">
-                                  <div className="ml-4 mt-1 mb-2 space-y-0.5 border-l-2 border-slate-100 pl-2">
+                                  <div className="ml-4 mt-1 mb-2 space-y-0.5 border-l-2 border-slate-800 pl-2">
                                     {item.subItems.map((sub, subIdx) => {
+                                      if (sub.locked) {
+                                        return (
+                                          <div
+                                            key={`${sub.label}-${subIdx}`}
+                                            aria-disabled="true"
+                                            title="Fitur terkunci"
+                                            className="flex items-center justify-between px-3 py-2 rounded-md text-xs font-medium text-slate-500 opacity-60 cursor-not-allowed select-none"
+                                          >
+                                            <span>{sub.label}</span>
+                                            <Lock className="h-3 w-3 shrink-0 text-slate-500" />
+                                          </div>
+                                        );
+                                      }
                                       const isActive = pathname === sub.href;
                                       return (
                                         <Link
@@ -950,8 +1486,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                                           onClick={() => setIsSidebarOpen(false)}
                                           className={`relative block px-3 py-2 rounded-md transition-all duration-200 text-xs ${
                                             isActive
-                                              ? "bg-indigo-600 text-white font-bold shadow-sm shadow-indigo-200"
-                                              : `hover:bg-slate-100 ${getMenuTextColor(sub.status, true)}`
+                                              ? "bg-gradient-to-r from-cyan-600 to-indigo-600 text-white font-bold shadow-sm shadow-cyan-950/60"
+                                              : `hover:bg-slate-800 ${getMenuTextColor(sub.status, true)}`
                                           }`}
                                         >
                                           {sub.label}
@@ -973,19 +1509,19 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                             onClick={() => setIsSidebarOpen(false)}
                             className={`group relative flex items-center justify-between px-3 py-2.5 rounded-lg transition-all duration-200 text-sm ${
                               isActive
-                                ? "bg-indigo-50 text-indigo-700 font-bold ring-1 ring-indigo-100"
-                                : `hover:bg-slate-50 ${getMenuTextColor(item.status, false)}`
+                                ? "bg-cyan-500/15 text-cyan-300 font-bold ring-1 ring-cyan-500/30"
+                                : `hover:bg-slate-800/70 ${getMenuTextColor(item.status, false)}`
                             }`}
                           >
                             {isActive && (
-                              <span className="absolute left-0 top-1/2 -translate-y-1/2 h-5 w-1 rounded-r-full bg-indigo-600" />
+                              <span className="absolute left-0 top-1/2 -translate-y-1/2 h-5 w-1 rounded-r-full bg-cyan-400" />
                             )}
                             <span>{item.label}</span>
                             <ChevronRight
                               className={`h-4 w-4 transition-all ${
                                 isActive
-                                  ? "text-indigo-600 opacity-100"
-                                  : "text-indigo-500 opacity-0 group-hover:opacity-100 group-hover:translate-x-1"
+                                  ? "text-cyan-300 opacity-100"
+                                  : "text-cyan-400 opacity-0 group-hover:opacity-100 group-hover:translate-x-1"
                               }`}
                             />
                           </Link>
@@ -993,23 +1529,23 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                       })}
                     </nav>
 
-                    <div className="border-t border-slate-100 px-4 py-3 text-[10px] font-semibold uppercase tracking-widest text-slate-400">
+                    <div className="border-t border-slate-800 px-4 py-3 text-[10px] font-semibold uppercase tracking-widest text-slate-500">
                       Transindo AIOT Studio &copy; {new Date().getFullYear()}
                     </div>
                   </div>
                 </aside>
 
-                <main className="flex-1 min-w-0 bg-slate-50">{children}</main>
+                <main className="flex-1 min-w-0 bg-slate-950 text-slate-100">{children}</main>
               </div>
             </div>
 
             {introPhase !== "idle" && (
               <Intro duration={INTRO_DURATION} onReveal={handleIntroReveal} onFinish={handleIntroFinish} />
             )}
+
+            {introPhase !== "playing" && <TransindoChatbot />}
           </>
         )}
-
-        <TransindoChatbot />
       </body>
     </html>
   );

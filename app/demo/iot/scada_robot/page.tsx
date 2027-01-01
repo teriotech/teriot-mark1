@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { createPortal } from "react-dom";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
@@ -1043,7 +1044,7 @@ function RobotCell3D({
           <h3 className={`text-xs font-bold uppercase tracking-wider font-mono ${ui.accent}`}>3D Welding Cell : {machineName}</h3>
           <div className="flex gap-1">
             {Object.keys(CAMERA_VIEWS).map((v) => (
-              <button key={v} onClick={() => cellRef.current?.setView(v)}
+              <button type="button" key={v} onClick={() => cellRef.current?.setView(v)}
                 className={`border rounded px-2 py-1 text-[10px] font-mono transition-colors ${ui.input}`}>{v}</button>
             ))}
           </div>
@@ -1110,29 +1111,66 @@ function RobotCell3D({
   );
 }
 
+interface SummaryMetrics {
+  totalOutput: number;
+  goodCount: number;
+  slowCount: number;
+  downtimeCount: number;
+  downtimeRate: number;
+  activeUsersCount: number;
+  electricityCost: number;
+  cellName: string;
+  cellStatus: string;
+  cellElapsed: number;
+}
+
 interface AiSummaryProps {
   dark: boolean;
   pageKey: string;
   pageName: string;
+  metrics: SummaryMetrics;
   getSnapshot: () => string;
+  getLiveData: () => Record<string, unknown>;
 }
 
 const AI_STEPS = [
   { title: "Langkah 1 dari 3", text: "Klik tombol AI Summary untuk meminta ringkasan kondisi halaman ini." },
-  { title: "Langkah 2 dari 3", text: "Baca ringkasan yang muncul: kondisi saat ini, anomali atau risiko, dan rekomendasi tindakan." },
+  { title: "Langkah 2 dari 3", text: "Baca ringkasan, tabel metrik, dan grafik status yang muncul." },
   { title: "Langkah 3 dari 3", text: "Klik tombol close (X) untuk menutup ringkasan." },
 ];
 
-const aiInline = (text: string) =>
-  text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
-    part.startsWith("**") && part.endsWith("**") && part.length > 4 ? (
-      <strong key={i}>{part.slice(2, -2)}</strong>
-    ) : (
-      <React.Fragment key={i}>{part}</React.Fragment>
-    )
-  );
+const getSemanticTone = (text: string, dark: boolean): string => {
+  const lower = text.toLowerCase();
+  const isBad = /🔴|\bbad\b|\bdowntime\b|\balarm\b|\bgagal\b|\bkritis\b|\berror\b|\bstop\b|\bbahaya\b|\bdi luar batas\b|\btidak sesuai\b|\bberhenti\b|\banomali\b/.test(lower);
+  const isWarn = /🟠|\bwarning\b|\bslow\b|\blambat\b|\bperlu perhatian\b|\bwaspada\b|\brisiko\b|\bterpotong\b/.test(lower);
+  const isGood = /🟢|\bgood\b|\bnormal\b|\boptimal\b|\bstabil\b|\bsesuai target\b|\baman\b|\bberhasil\b|\btidak ada anomali\b/.test(lower);
 
-const renderAiMarkdown = (src: string) => {
+  if (isBad && !/tidak ada[^.]*downtime|tidak ada[^.]*alarm|tidak ada[^.]*anomali|tidak ada[^.]*error/.test(lower)) {
+    return dark ? "text-rose-400" : "text-rose-600";
+  }
+  if (isWarn) {
+    return dark ? "text-amber-300" : "text-amber-600";
+  }
+  if (isGood) {
+    return dark ? "text-emerald-400" : "text-emerald-700";
+  }
+  return "";
+};
+
+const aiInline = (text: string, dark: boolean) =>
+  text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, i) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      const inner = part.slice(2, -2);
+      const tone = getSemanticTone(inner, dark);
+      return <strong key={i} className={`font-bold ${tone}`}>{inner}</strong>;
+    }
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
+      return <code key={i} className="px-1 py-0.5 rounded bg-slate-500/15 text-[10px]">{part.slice(1, -1)}</code>;
+    }
+    return <React.Fragment key={i}>{part}</React.Fragment>;
+  });
+
+const renderAiMarkdown = (src: string, dark: boolean) => {
   const lines = src.split("\n");
   const out: React.ReactNode[] = [];
   let i = 0;
@@ -1150,16 +1188,16 @@ const renderAiMarkdown = (src: string) => {
         i++;
       }
       out.push(
-        <div key={out.length} className="overflow-x-auto">
+        <div key={out.length} className="overflow-x-auto rounded border border-slate-500/25">
           <table className="w-full text-[11px] border-collapse">
             <tbody>
               {rows.map((r, ri) => (
-                <tr key={ri} className="border-t border-slate-500/20">
+                <tr key={ri} className={ri === 0 ? "bg-slate-500/10" : "border-t border-slate-500/20"}>
                   {r.map((c, ci) =>
                     ri === 0 ? (
-                      <th key={ci} className="text-left font-bold px-2 py-1">{aiInline(c)}</th>
+                      <th key={ci} className="text-left font-bold px-2 py-1.5">{aiInline(c, dark)}</th>
                     ) : (
-                      <td key={ci} className="px-2 py-1">{aiInline(c)}</td>
+                      <td key={ci} className={`px-2 py-1.5 ${getSemanticTone(c, dark)}`}>{aiInline(c, dark)}</td>
                     )
                   )}
                 </tr>
@@ -1177,31 +1215,33 @@ const renderAiMarkdown = (src: string) => {
         i++;
       }
       out.push(
-        <ul key={out.length} className="space-y-1 list-disc pl-4">
+        <ul key={out.length} className="space-y-1.5 list-disc pl-4">
           {items.map((t, k) => (
-            <li key={k}>{aiInline(t)}</li>
+            <li key={k} className={getSemanticTone(t, dark)}>{aiInline(t, dark)}</li>
           ))}
         </ul>
       );
       continue;
     }
     if (/^#{1,4}\s+/.test(line)) {
+      const headingText = line.replace(/^#{1,4}\s+/, "");
       out.push(
-        <p key={out.length} className="font-bold uppercase tracking-wider text-[11px] pt-1">
-          {aiInline(line.replace(/^#{1,4}\s+/, ""))}
+        <p key={out.length} className={`font-bold uppercase tracking-wider text-[11px] pt-1 ${getSemanticTone(headingText, dark)}`}>
+          {aiInline(headingText, dark)}
         </p>
       );
       i++;
       continue;
     }
-    out.push(<p key={out.length}>{aiInline(line)}</p>);
+    out.push(<p key={out.length} className={getSemanticTone(line, dark)}>{aiInline(line, dark)}</p>);
     i++;
   }
   return out;
 };
 
-function AiSummary({ dark, pageKey, pageName, getSnapshot }: AiSummaryProps) {
+function AiSummary({ dark, pageKey, pageName, metrics, getSnapshot, getLiveData }: AiSummaryProps) {
   const storageKey = `ai-guide-${pageKey}`;
+  const [mounted, setMounted] = useState(false);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [reply, setReply] = useState("");
@@ -1215,7 +1255,8 @@ function AiSummary({ dark, pageKey, pageName, getSnapshot }: AiSummaryProps) {
 
   const ui = dark
     ? {
-        panel: "bg-[#07111f]/95 border-cyan-400/30 text-cyan-50 backdrop-blur-md shadow-[0_0_0_1px_rgba(34,211,238,0.08),0_16px_48px_-12px_rgba(34,211,238,0.45)]",
+        panel: "bg-[#07111f]/98 border-cyan-400/40 text-cyan-50 backdrop-blur-xl shadow-[0_0_0_1px_rgba(34,211,238,0.15),0_20px_60px_-10px_rgba(0,0,0,0.85)]",
+        subcard: "bg-[#050c18] border-cyan-400/20",
         divider: "border-cyan-400/20",
         accent: "text-cyan-300",
         muted: "text-slate-400",
@@ -1225,9 +1266,13 @@ function AiSummary({ dark, pageKey, pageName, getSnapshot }: AiSummaryProps) {
         tip: "bg-[#07111f] border-cyan-400/50 text-cyan-50 shadow-[0_0_28px_rgba(34,211,238,0.4)]",
         ring: "#22d3ee",
         dim: 0.72,
+        axis: "#67e8f9",
+        grid: "#10233a",
+        tooltip: { backgroundColor: "#050c18", borderColor: "#155e75", color: "#cffafe" },
       }
     : {
-        panel: "bg-white border-slate-200 text-slate-800 shadow-[0_16px_40px_-16px_rgba(15,23,42,0.35)]",
+        panel: "bg-white border-slate-200 text-slate-800 shadow-[0_20px_50px_-15px_rgba(15,23,42,0.35)]",
+        subcard: "bg-slate-50 border-slate-200",
         divider: "border-slate-200",
         accent: "text-teal-700",
         muted: "text-slate-500",
@@ -1237,7 +1282,14 @@ function AiSummary({ dark, pageKey, pageName, getSnapshot }: AiSummaryProps) {
         tip: "bg-white border-teal-500 text-slate-800 shadow-xl",
         ring: "#0d9488",
         dim: 0.55,
+        axis: "#64748b",
+        grid: "#e2e8f0",
+        tooltip: { backgroundColor: "#ffffff", borderColor: "#e2e8f0", color: "#0f172a" },
       };
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     try {
@@ -1252,15 +1304,25 @@ function AiSummary({ dark, pageKey, pageName, getSnapshot }: AiSummaryProps) {
   useEffect(() => {
     if (step < 0) return;
     const target = () => (step === 0 ? btnRef.current : step === 1 ? bodyRef.current : closeRef.current);
-    const update = () => setRect(target()?.getBoundingClientRect() ?? null);
+    const update = () => {
+      const el = target();
+      if (!el) {
+        setRect(null);
+        return;
+      }
+      const r = el.getBoundingClientRect();
+      setRect(r.width > 0 && r.height > 0 ? r : null);
+    };
     update();
     const id = setInterval(update, 150);
     window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
     return () => {
       clearInterval(id);
       window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
     };
-  }, [step]);
+  }, [step, open]);
 
   const finishGuide = useCallback(() => {
     setStep(-1);
@@ -1278,30 +1340,33 @@ function AiSummary({ dark, pageKey, pageName, getSnapshot }: AiSummaryProps) {
     setError("");
     setReply("");
     try {
-      const res = await fetch("/api/chatbot", {
+      const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           provider: "appverse",
-          messages: [
-            {
-              role: "user",
-              content:
-                "Buat AI Summary halaman ini dalam Bahasa Indonesia berdasarkan isi halaman. Format tiga bagian: Kondisi saat ini, Anomali atau risiko, Rekomendasi tindakan. Maksimal 150 kata, gunakan bullet singkat dan bold untuk angka penting.",
-            },
-          ],
+          mode: "summary",
           pageContext: {
             url: window.location.pathname,
             title: pageName,
             content: getSnapshot(),
-            headings: [pageName],
-            components: ["AI Summary"],
+            headings: [pageName, "Cycle Time Alerts", "Production Quantity Trend", "Detail Data Produksi"],
+            components: ["AI Summary", "3D View", "2D Dashboard", "Filter Sumber Data", "Filter Tanggal", "Filter Mesin", "Export CSV"],
+            data: getLiveData(),
           },
         }),
         signal: controller.signal,
       });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json.reply) throw new Error(json.error || "Gagal membuat ringkasan.");
+      const raw = await res.text();
+      let json: { reply?: string; error?: string } = {};
+      try {
+        json = JSON.parse(raw);
+      } catch {
+        throw new Error(`HTTP ${res.status}: respons server bukan JSON.`);
+      }
+      if (!res.ok || !json.reply) {
+        throw new Error(json.error || `HTTP ${res.status}: gagal membuat ringkasan.`);
+      }
       setReply(json.reply);
     } catch (e) {
       if (controller.signal.aborted) return;
@@ -1309,7 +1374,7 @@ function AiSummary({ dark, pageKey, pageName, getSnapshot }: AiSummaryProps) {
     } finally {
       if (abortRef.current === controller) setLoading(false);
     }
-  }, [getSnapshot, pageName]);
+  }, [getSnapshot, getLiveData, pageName]);
 
   const openPanel = () => {
     setOpen(true);
@@ -1333,86 +1398,163 @@ function AiSummary({ dark, pageKey, pageName, getSnapshot }: AiSummaryProps) {
     setStep(0);
   };
 
+  const statusChartData = [
+    { name: "Good", jumlah: metrics.goodCount, color: STATUS_COLOR.Good },
+    { name: "Slow", jumlah: metrics.slowCount, color: STATUS_COLOR["Slow Speed"] },
+    { name: "Downtime", jumlah: metrics.downtimeCount, color: STATUS_COLOR.Downtime },
+  ];
+
+  const downtimeTone =
+    metrics.downtimeRate > 10
+      ? dark ? "text-rose-400" : "text-rose-600"
+      : metrics.downtimeRate > 3
+      ? dark ? "text-amber-300" : "text-amber-600"
+      : dark ? "text-emerald-400" : "text-emerald-700";
+
+  const cellStatusTone =
+    metrics.cellStatus === "Downtime" || metrics.cellStatus === "STOP"
+      ? dark ? "text-rose-400" : "text-rose-600"
+      : metrics.cellStatus === "Slow Speed"
+      ? dark ? "text-amber-300" : "text-amber-600"
+      : dark ? "text-emerald-400" : "text-emerald-700";
+
   const sparkle = (
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="w-3.5 h-3.5" aria-hidden="true">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="w-3.5 h-3.5 shrink-0" aria-hidden="true">
       <path strokeLinecap="round" strokeLinejoin="round" d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z" />
     </svg>
   );
 
-  return (
+  const portalContent = (
     <>
-      <div className="flex items-center gap-1.5">
-        <button
-          ref={btnRef}
-          onClick={openPanel}
-          className={`inline-flex items-center gap-1.5 border rounded px-3 py-2 text-xs font-bold font-mono uppercase tracking-wider transition-colors ${ui.btn}`}
-        >
-          {sparkle}
-          AI Summary
-        </button>
-        <button
-          onClick={replay}
-          title="Ulangi panduan"
-          aria-label="Ulangi panduan"
-          className={`border rounded w-8 h-8 text-xs font-bold font-mono transition-colors ${ui.ghost}`}
-        >
-          ?
-        </button>
-      </div>
-
       {open && (
-        <div className={`fixed z-[60] top-16 right-3 left-3 sm:left-auto sm:w-[420px] max-h-[70vh] flex flex-col border rounded ${ui.panel}`}>
-          <div className={`flex items-center justify-between gap-2 px-4 py-3 border-b ${ui.divider}`}>
-            <h3 className={`text-xs font-bold uppercase tracking-wider font-mono truncate ${ui.accent}`}>AI Summary · {pageName}</h3>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                onClick={run}
-                disabled={loading}
-                title="Muat ulang"
-                aria-label="Muat ulang ringkasan"
-                className={`border rounded w-7 h-7 text-xs font-mono transition-colors disabled:opacity-40 ${ui.ghost}`}
-              >
-                ↻
-              </button>
-              <button
-                ref={closeRef}
-                onClick={closePanel}
-                title="Tutup"
-                aria-label="Tutup ringkasan"
-                className={`border rounded w-7 h-7 text-xs font-bold font-mono transition-colors ${ui.ghost}`}
-              >
-                ✕
-              </button>
-            </div>
-          </div>
-          <div ref={bodyRef} className="p-4 overflow-y-auto min-h-[120px] text-xs leading-relaxed space-y-2 font-mono">
-            {loading && (
-              <div className="space-y-2 animate-pulse" aria-live="polite">
-                <div className={`h-3 rounded w-3/4 ${ui.bar}`} />
-                <div className={`h-3 rounded w-full ${ui.bar}`} />
-                <div className={`h-3 rounded w-5/6 ${ui.bar}`} />
-                <p className={`text-[10px] pt-1 ${ui.muted}`}>Menyusun ringkasan...</p>
-              </div>
-            )}
-            {!loading && error && (
-              <div className="space-y-2">
-                <p className="text-rose-500 font-bold">{error}</p>
-                <button onClick={run} className={`border rounded px-3 py-1.5 text-[11px] font-bold font-mono ${ui.ghost}`}>
-                  Coba lagi
+        <>
+          {step < 0 && (
+            <div
+              className="fixed inset-0 z-[9990] bg-slate-950/40 backdrop-blur-[2px]"
+              onClick={closePanel}
+              aria-hidden="true"
+            />
+          )}
+          <div className={`fixed z-[9995] top-16 right-3 left-3 sm:left-auto sm:w-[460px] max-h-[82vh] flex flex-col border rounded-lg ${ui.panel}`}>
+            <div className={`flex items-center justify-between gap-2 px-4 py-3 border-b ${ui.divider}`}>
+              <h3 className={`text-xs font-bold uppercase tracking-wider font-mono truncate ${ui.accent}`}>AI Summary · {pageName}</h3>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={run}
+                  disabled={loading}
+                  title="Muat ulang"
+                  aria-label="Muat ulang ringkasan"
+                  className={`inline-flex items-center justify-center border rounded w-7 h-7 text-xs font-mono transition-colors disabled:opacity-40 ${ui.ghost}`}
+                >
+                  ↻
+                </button>
+                <button
+                  type="button"
+                  ref={closeRef}
+                  onClick={closePanel}
+                  title="Tutup"
+                  aria-label="Tutup ringkasan"
+                  className={`inline-flex items-center justify-center border rounded w-7 h-7 text-xs font-bold font-mono transition-colors ${ui.ghost}`}
+                >
+                  ✕
                 </button>
               </div>
-            )}
-            {!loading && !error && reply && renderAiMarkdown(reply)}
+            </div>
+
+            <div ref={bodyRef} className="p-4 overflow-y-auto min-h-[160px] text-xs leading-relaxed space-y-3 font-mono">
+              <div className={`border rounded p-2.5 ${ui.subcard}`}>
+                <p className={`text-[10px] font-bold uppercase tracking-wider mb-1.5 ${ui.accent}`}>Distribusi Status Cycle</p>
+                <div className="w-full h-[110px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={statusChartData} margin={{ top: 6, right: 6, left: -24, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke={ui.grid} vertical={false} />
+                      <XAxis dataKey="name" stroke={ui.axis} fontSize={10} fontFamily="monospace" />
+                      <YAxis stroke={ui.axis} fontSize={10} allowDecimals={false} fontFamily="monospace" />
+                      <RechartsTooltip
+                        contentStyle={{ ...ui.tooltip, borderRadius: "4px", fontSize: "10px", fontFamily: "monospace" }}
+                        itemStyle={{ color: ui.tooltip.color }}
+                      />
+                      <Bar dataKey="jumlah" radius={[3, 3, 0, 0]} maxBarSize={42} isAnimationActive={false}>
+                        {statusChartData.map((entry) => (
+                          <Cell key={entry.name} fill={entry.color} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              <div className={`overflow-x-auto border rounded ${ui.subcard}`}>
+                <table className="w-full text-[11px] border-collapse">
+                  <thead>
+                    <tr className={`border-b ${ui.divider} ${ui.muted}`}>
+                      <th className="text-left font-semibold px-2.5 py-1.5">Metrik</th>
+                      <th className="text-right font-semibold px-2.5 py-1.5">Nilai</th>
+                      <th className="text-right font-semibold px-2.5 py-1.5">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr className={`border-t ${ui.divider}`}>
+                      <td className="px-2.5 py-1.5">Total Output</td>
+                      <td className="px-2.5 py-1.5 text-right font-bold">{metrics.totalOutput.toLocaleString("id-ID")} pcs</td>
+                      <td className={`px-2.5 py-1.5 text-right font-bold ${metrics.totalOutput > 0 ? (dark ? "text-emerald-400" : "text-emerald-700") : ui.muted}`}>
+                        {metrics.totalOutput > 0 ? "GOOD" : "EMPTY"}
+                      </td>
+                    </tr>
+                    <tr className={`border-t ${ui.divider}`}>
+                      <td className="px-2.5 py-1.5">Downtime Rate</td>
+                      <td className="px-2.5 py-1.5 text-right font-bold">{metrics.downtimeRate.toFixed(1)}%</td>
+                      <td className={`px-2.5 py-1.5 text-right font-bold ${downtimeTone}`}>
+                        {metrics.downtimeRate > 10 ? "BAD" : metrics.downtimeRate > 3 ? "WARN" : "GOOD"}
+                      </td>
+                    </tr>
+                    <tr className={`border-t ${ui.divider}`}>
+                      <td className="px-2.5 py-1.5">Sel {metrics.cellName}</td>
+                      <td className="px-2.5 py-1.5 text-right font-bold">{metrics.cellElapsed.toFixed(1)}s</td>
+                      <td className={`px-2.5 py-1.5 text-right font-bold ${cellStatusTone}`}>{metrics.cellStatus.toUpperCase()}</td>
+                    </tr>
+                    <tr className={`border-t ${ui.divider}`}>
+                      <td className="px-2.5 py-1.5">Est. Listrik</td>
+                      <td className="px-2.5 py-1.5 text-right font-bold">
+                        {new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(metrics.electricityCost)}
+                      </td>
+                      <td className={`px-2.5 py-1.5 text-right font-bold ${ui.muted}`}>{metrics.activeUsersCount} Operator</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div className={`border-t pt-3 space-y-2 ${ui.divider}`}>
+                {loading && (
+                  <div className="space-y-2 animate-pulse" aria-live="polite">
+                    <div className={`h-3 rounded w-3/4 ${ui.bar}`} />
+                    <div className={`h-3 rounded w-full ${ui.bar}`} />
+                    <div className={`h-3 rounded w-5/6 ${ui.bar}`} />
+                    <p className={`text-[10px] pt-1 ${ui.muted}`}>Menyusun ringkasan AI...</p>
+                  </div>
+                )}
+                {!loading && error && (
+                  <div className="space-y-2">
+                    <p className={dark ? "text-rose-400 font-bold" : "text-rose-600 font-bold"}>{error}</p>
+                    <button type="button" onClick={run} className={`border rounded px-3 py-1.5 text-[11px] font-bold font-mono ${ui.ghost}`}>
+                      Coba lagi
+                    </button>
+                  </div>
+                )}
+                {!loading && !error && reply && renderAiMarkdown(reply, dark)}
+              </div>
+            </div>
           </div>
-        </div>
+        </>
       )}
 
       {step >= 0 && rect && (
         <div
-          className="pointer-events-none fixed z-[70] rounded transition-all duration-200"
+          className="pointer-events-none fixed z-[9998] rounded transition-all duration-200"
           style={{
-            top: rect.top - 6,
-            left: rect.left - 6,
+            top: Math.max(4, rect.top - 6),
+            left: Math.max(4, rect.left - 6),
             width: rect.width + 12,
             height: rect.height + 12,
             boxShadow: `0 0 0 9999px rgba(2,6,23,${ui.dim}), 0 0 0 2px ${ui.ring}`,
@@ -1424,16 +1566,17 @@ function AiSummary({ dark, pageKey, pageName, getSnapshot }: AiSummaryProps) {
         <div
           role="dialog"
           aria-label="Panduan AI Summary"
-          className={`fixed z-[80] bottom-4 left-1/2 -translate-x-1/2 w-[min(92vw,380px)] border rounded p-4 font-mono ${ui.tip}`}
+          className={`fixed z-[9999] bottom-4 left-1/2 -translate-x-1/2 w-[min(92vw,380px)] border rounded p-4 font-mono ${ui.tip}`}
         >
           <p className={`text-[10px] font-bold uppercase tracking-wider ${ui.accent}`}>{AI_STEPS[step].title}</p>
           <p className="text-xs mt-1.5 leading-relaxed">{AI_STEPS[step].text}</p>
           <div className="flex items-center justify-between gap-3 mt-3">
-            <button onClick={finishGuide} className={`text-[10px] font-bold uppercase tracking-wider ${ui.muted} hover:underline`}>
+            <button type="button" onClick={finishGuide} className={`text-[10px] font-bold uppercase tracking-wider ${ui.muted} hover:underline`}>
               Lewati panduan
             </button>
             {step === 1 && (
               <button
+                type="button"
                 onClick={() => setStep(2)}
                 disabled={loading}
                 className={`border rounded px-3 py-1.5 text-[11px] font-bold disabled:opacity-50 ${ui.btn}`}
@@ -1444,6 +1587,32 @@ function AiSummary({ dark, pageKey, pageName, getSnapshot }: AiSummaryProps) {
           </div>
         </div>
       )}
+    </>
+  );
+
+  return (
+    <>
+      <div className="flex items-center gap-1.5 shrink-0">
+        <button
+          type="button"
+          ref={btnRef}
+          onClick={openPanel}
+          className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap border rounded px-3 py-2 text-xs font-bold font-mono uppercase tracking-wider transition-colors ${ui.btn}`}
+        >
+          {sparkle}
+          AI Summary
+        </button>
+        <button
+          type="button"
+          onClick={replay}
+          title="Ulangi panduan"
+          aria-label="Ulangi panduan"
+          className={`inline-flex items-center justify-center border rounded w-8 h-8 text-xs font-bold font-mono transition-colors shrink-0 ${ui.ghost}`}
+        >
+          ?
+        </button>
+      </div>
+      {mounted && createPortal(portalContent, document.body)}
     </>
   );
 }
@@ -1468,12 +1637,19 @@ export default function DashboardPage() {
 
   useEffect(() => {
     try {
-      setDark(localStorage.getItem("press-theme") === "dark");
-    } catch { }
+      const saved = localStorage.getItem("press-theme");
+      setDark(saved === "dark");
+    } catch {
+      setDark(false);
+    }
   }, []);
+
   const toggleTheme = () => {
-    setDark(!dark);
-    try { localStorage.setItem("press-theme", dark ? "light" : "dark"); } catch { }
+    const next = !dark;
+    setDark(next);
+    try {
+      localStorage.setItem("press-theme", next ? "dark" : "light");
+    } catch {}
   };
 
   useEffect(() => {
@@ -1550,13 +1726,18 @@ export default function DashboardPage() {
 
     const prevTime: Record<string, number> = {};
     const cycles = new Array<number>(filtered.length);
+    let goodCount = 0;
+    let slowCount = 0;
     let totalDowntimeCount = 0;
     for (let i = 0; i < filtered.length; i++) {
       const key = CYCLE_PER_MACHINE ? filtered[i].machine_no : "all";
       const current = new Date(filtered[i].timestamp || 0).getTime();
       cycles[i] = key in prevTime ? (current - prevTime[key]) / 1000 : 0;
       prevTime[key] = current;
-      if (cycles[i] > 60) totalDowntimeCount++;
+      const st = classify(cycles[i]);
+      if (st === "Downtime") totalDowntimeCount++;
+      else if (st === "Slow Speed") slowCount++;
+      else goodCount++;
     }
 
     const timeOf = (d: MachineData, seconds = true) =>
@@ -1609,7 +1790,20 @@ export default function DashboardPage() {
       electricityCost = Math.max(0, ((lastTime - firstTime) / 3600000) * POWER_COST_PER_HOUR);
     }
 
-    return { filtered, cycles, chartData, alerts, rows, totalOutput, activeUsers, downtimeRate, electricityCost };
+    return {
+      filtered,
+      cycles,
+      chartData,
+      alerts,
+      rows,
+      totalOutput,
+      goodCount,
+      slowCount,
+      downtimeCount: totalDowntimeCount,
+      activeUsers,
+      downtimeRate,
+      electricityCost,
+    };
   }, [rawData, selectedDate, selectedMachine]);
 
   const bottomChartData = useMemo(() => {
@@ -1749,6 +1943,20 @@ export default function DashboardPage() {
     );
   }
 
+  const currentCellSnapshot = getCellState(Date.now());
+  const summaryMetrics: SummaryMetrics = {
+    totalOutput: processedData.totalOutput,
+    goodCount: processedData.goodCount,
+    slowCount: processedData.slowCount,
+    downtimeCount: processedData.downtimeCount,
+    downtimeRate: Number(processedData.downtimeRate),
+    activeUsersCount: processedData.activeUsers.length,
+    electricityCost: processedData.electricityCost,
+    cellName,
+    cellStatus: currentCellSnapshot.paused ? "STOP" : classify(currentCellSnapshot.elapsed),
+    cellElapsed: currentCellSnapshot.elapsed,
+  };
+
   const getSnapshot = () => {
     const p = processedData;
     const s = getCellState(Date.now());
@@ -1756,7 +1964,7 @@ export default function DashboardPage() {
       `Mesin: ${selectedMachine === "All" ? "Semua mesin" : selectedMachine}`,
       `Tanggal: ${selectedDate}`,
       `Sumber data: ${source === "sim" ? "simulasi" : "API"}`,
-      `Total output: ${p.totalOutput} pcs`,
+      `Total output: ${p.totalOutput} pcs (Good: ${p.goodCount}, Slow: ${p.slowCount}, Downtime: ${p.downtimeCount})`,
       `Operator aktif: ${p.activeUsers.join(", ") || "-"}`,
       `Downtime rate: ${p.downtimeRate}% (cycle lebih dari 60 detik)`,
       `Estimasi biaya listrik: Rp ${Math.round(p.electricityCost)}`,
@@ -1766,8 +1974,50 @@ export default function DashboardPage() {
     ].join("\n");
   };
 
-  const CustomDot = (props: any) => {
+  const getLiveData = () => {
+    const p = processedData;
+    const s = getCellState(Date.now());
+    return {
+      source,
+      selectedDate,
+      selectedMachine,
+      timeFilter,
+      kpi: {
+        totalOutput: p.totalOutput,
+        goodCount: p.goodCount,
+        slowCount: p.slowCount,
+        downtimeCount: p.downtimeCount,
+        activeUsers: p.activeUsers,
+        downtimeRatePct: Number(p.downtimeRate),
+        electricityCostIdr: Math.round(p.electricityCost),
+      },
+      robotCell: {
+        machine: cellName,
+        status: s.paused ? "STOP" : classify(s.elapsed),
+        product: s.product,
+        operator: s.user,
+        count: s.count,
+        cycleElapsedSec: Number(s.elapsed.toFixed(1)),
+        paused: s.paused,
+        stalled: s.stalled,
+      },
+      recentAlerts: p.alerts.slice(0, 10),
+      trend: bottomChartData.filter((d) => d.qty > 0).slice(0, 24),
+      recentRows: p.rows.slice(0, 10).map((r) => ({
+        time: r.time,
+        machine: r.machine_no,
+        count: r.count_no,
+        product: r.product_name,
+        user: r.user,
+        cycleTimeSec: Number(r.cycleTime.toFixed(1)),
+        status: r.status,
+      })),
+    };
+  };
+
+  const CustomDot = (props: { cx?: number; cy?: number; payload?: { color: string } }) => {
     const { cx, cy, payload } = props;
+    if (cx === undefined || cy === undefined || !payload) return null;
     return <circle cx={cx} cy={cy} r={3.5} fill={payload.color} stroke={dark ? "#030712" : "#ffffff"} strokeWidth={1.5} />;
   };
 
@@ -1817,8 +2067,8 @@ export default function DashboardPage() {
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <div className={`flex rounded overflow-hidden border ${ui.frame}`}>
-            <button className={segment(view === "3d")} onClick={() => setView("3d")}>3D View</button>
-            <button className={segment(view === "2d")} onClick={() => setView("2d")}>2D Dashboard</button>
+            <button type="button" className={segment(view === "3d")} onClick={() => setView("3d")}>3D View</button>
+            <button type="button" className={segment(view === "2d")} onClick={() => setView("2d")}>2D Dashboard</button>
           </div>
           <select value={source} onChange={(e) => { setSource(e.target.value as DataSource); setSelectedMachine("All"); }} className={field}>
             <option value="sim">Simulasi</option>
@@ -1830,8 +2080,15 @@ export default function DashboardPage() {
               <option key={mc} value={mc}>{mc === "All" ? "All Machines" : mc}</option>
             ))}
           </select>
-          <AiSummary dark={dark} pageKey="scada-robot" pageName="Robot Welding : Body Assembly Line" getSnapshot={getSnapshot} />
-          <button onClick={toggleTheme} className={field}>{dark ? "☀ Light" : "☾ Dark"}</button>
+          <AiSummary
+            dark={dark}
+            pageKey="scada-robot"
+            pageName="Robot Welding : Body Assembly Line"
+            metrics={summaryMetrics}
+            getSnapshot={getSnapshot}
+            getLiveData={getLiveData}
+          />
+          <button type="button" onClick={toggleTheme} className={field}>{dark ? "☀ Light" : "☾ Dark"}</button>
         </div>
       </header>
 
@@ -1877,13 +2134,13 @@ export default function DashboardPage() {
           machineName={cellName}
           controlsSlot={source === "sim" ? (
             <div className="flex flex-wrap items-center gap-2">
-              <button onClick={() => controlCycle("stop")} className={field}>
+              <button type="button" onClick={() => controlCycle("stop")} className={field}>
                 {liveCycle?.pausedAt != null ? "▶ Jalankan Robot" : "■ Stop Robot"}
               </button>
-              <button onClick={() => controlCycle("slow")} className={field}>
+              <button type="button" onClick={() => controlCycle("slow")} className={field}>
                 {liveCycle?.nextSlow ? "Slow antre..." : "Simulasi Slow (cycle berikutnya)"}
               </button>
-              <button onClick={() => controlCycle("down")} className={field}>Simulasi Downtime</button>
+              <button type="button" onClick={() => controlCycle("down")} className={field}>Simulasi Downtime</button>
             </div>
           ) : null}
         >
@@ -1955,7 +2212,7 @@ export default function DashboardPage() {
       <div className={`${card} p-5`}>
         <div className={`flex justify-between items-center border-b pb-2 mb-3 ${ui.divider}`}>
           <h3 className={heading}>Detail Data Produksi ({MAX_TABLE_ROWS} terbaru)</h3>
-          <button onClick={exportCsv} className={`border text-[10px] rounded px-2 py-1 font-mono ${ui.input}`}>Export CSV</button>
+          <button type="button" onClick={exportCsv} className={`border text-[10px] rounded px-2 py-1 font-mono ${ui.input}`}>Export CSV</button>
         </div>
         <div className="overflow-auto max-h-[360px]">
           <table className="w-full text-[11px] font-mono whitespace-nowrap">

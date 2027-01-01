@@ -27,33 +27,46 @@ import {
   EyeOff,
   AlertCircle,
   CheckCircle2,
+  Check,
   Zap,
   Mail,
   Lock,
   ChevronDown,
+  MessageCircle,
+  ExternalLink,
+  User,
 } from "lucide-react";
 
 type DevStatus = "fullstack" | "frontend" | "dummy";
 
-type SubItem = { label: string; href: string; status?: DevStatus };
+type SubItem = { label: string; href: string; status?: DevStatus; locked?: boolean };
 
 type MenuItem = {
   label: string;
   href?: string;
   subItems?: SubItem[];
   status?: DevStatus;
+  locked?: boolean;
 };
 
 type AppUser = {
   id: string | number;
   name?: string;
+  username?: string;
   email?: string;
   authority?: string;
   phone?: string;
   password?: string;
+  updated_at?: string | null;
 };
 
 type IntroPhase = "idle" | "playing" | "reveal";
+type LoginMethod = "email" | "username";
+
+const PRODUCT_OPTIONS = ["IoT", "Produksi", "ERP", "RPA"] as const;
+type ProductOption = (typeof PRODUCT_OPTIONS)[number];
+
+const WHATSAPP_TARGET = "6285163657641";
 
 const STORAGE_KEYS = {
   loggedIn: "isLoggedIn",
@@ -121,62 +134,35 @@ const menuData: Record<string, MenuItem[]> = {
     { label: "SCADA Boiler", href: "/demo/iot/hmi_boiler" },
     { label: "IOT Power Monitoring", href: "/demo/iot/power_monitoring" },
   ],
+  Maintenance: [
+    { label: "Overview Machine", href: "/demo/maintenance/new_overview_machine" },
+    { label: "My Task Today", href: "/demo/maintenance/myjob_today" },
+    { label: "Predictive Maintenance", href: "/demo/maintenance/predictive_maintenance", locked: true },
+    { label: "Corrective Maintenance", href: "/demo/maintenance/corrective_maintenance", locked: true },
+    { label: "Time Based Maintenance", href: "/demo/maintenance/timebased_maintenance", locked: true },
+    { label: "Lifetime Monitoring", href: "/demo/maintenance/lifetime_monitoring", locked: true },
+    { label: "RTU Device", href: "/demo/maintenance/rtu_device", locked: true },
+    { label: "Sparepart", href: "/demo/maintenance/sparepart", locked: true },
+    { label: "Maintenance Cost", href: "/maintenance/maintenance_cost", locked: true },
+  ],
   OQC: [
-    { label: "Pressure", href: "/demo/production/dummy" },
-    { label: "Humidity Testing", href: "/demo/production/dummy" },
-    { label: "Reject Sample", href: "/demo/production/dummy" },
+    { label: "Gas Chromatography", href: "/demo/quality/gas_chrom" },
+    { label: "Quality Control", href: "/demo/quality/quality_control" },
+    { label: "Reject Sample", href: "/demo/quality/reject" },
   ],
   Stockpile: [
     { label: "Production Plan", href: "/demo/stockpile/production_plan" },
-    { label: "Store", href: "/demo/production/dummy" },
-    { label: "Warehouse", href: "/demo/production/dummy" },
-    { label: "Truckscale", href: "/demo/production/dummy" },
-    { label: "Purchasing", href: "/demo/production/dummy" },
-    { label: "Stockyard", href: "/demo/production/dummy" },
-  ],
-  Maintenance: [
-    { label: "Overview Machine", href: "/demo/maintenance/overview_machine" },
-    { label: "My Task Today", href: "/demo/maintenance/myjob_today" },
-    { label: "Predictive Maintenance", href: "/demo/maintenance/predictive_maintenance" },
-    { label: "Corrective Maintenance", href: "/demo/maintenance/corrective_maintenance" },
-    { label: "Time Based Maintenance", href: "/demo/maintenance/timebased_maintenance" },
-    { label: "Lifetime Monitoring", href: "/demo/maintenance/lifetime_monitoring" },
-    { label: "RTU Device", href: "/demo/maintenance/rtu_device" },
-    { label: "Sparepart", href: "/demo/maintenance/sparepart" },
-    { label: "Maintenance Cost", href: "/maintenance/maintenance_cost" },
+    { label: "Store", href: "/demo/stockpile/store", locked: true },
+    { label: "Warehouse", href: "/demo/stockpile/warehouse", locked: true },
+    { label: "Truckscale", href: "/demo/stockpile/truckscale", locked: true },
+    { label: "Purchasing", href: "/demo/stockpile/purchasing", locked: true },
+    { label: "Stockyard", href: "/demo/stockpile/stockyard", locked: true },
   ],
   HSE: [
-    { label: "Create Permit", href: "/production/dummy" },
-    { label: "Permit History", href: "/production/dummy" },
-    { label: "Genba", href: "/production/dummy" },
-    { label: "Visitor Form", href: "/production/register_user" },
-  ],
-  Management: [
-    {
-      label: "Material",
-      subItems: [{ label: "Master Material", href: "/demo/management/material/1_master_material" }],
-    },
-    {
-      label: "Project",
-      subItems: [
-        { label: "Project Management", href: "/demo/management/new_project" },
-        { label: "Cost Analysis", href: "/demo/management/new_cost" },
-      ],
-    },
-    {
-      label: "Tools",
-      subItems: [
-        { label: "Workflow", href: "/demo/management/workflow" },
-        { label: "Pdf Editor", href: "/demo/management/pdf_editor" },
-      ],
-    },
-    {
-      label: "User",
-      subItems: [
-        { label: "User Register", href: "/demo/user/register" },
-        { label: "User Management", href: "/demo/user/user_management" },
-      ],
-    },
+    { label: "Create Permit", href: "/demo/hse/create_permit", locked: true },
+    { label: "Permit History", href: "/demo/hse/permit_history", locked: true },
+    { label: "Genba", href: "/demo/hse/genba", locked: true },
+    { label: "Visitor Form", href: "/demo/hse/visitor_form", locked: true },
   ],
 };
 
@@ -195,6 +181,26 @@ const resolveActiveMenu = (path: string, preferred: string | null, allowed: stri
 
 const findParentSubMenu = (items: MenuItem[] = [], path: string) =>
   items.find((i) => i.subItems?.some((s) => s.href === path))?.label ?? null;
+
+const getUsernameFromEmail = (email?: string) => {
+  if (!email) return "";
+  const cleaned = email.trim().toLowerCase();
+  const atIndex = cleaned.indexOf("@");
+  return atIndex > 0 ? cleaned.slice(0, atIndex) : cleaned;
+};
+
+const buildDirectWhatsAppUrl = () => {
+  const template = [
+    "Halo Tim Transindo AIOT Studio, saya ingin mendaftar akun baru:",
+    "",
+    "- Nama: ",
+    "- Pekerjaan: ",
+    "- Produk yang diminati (IoT / Produksi / ERP / RPA): ",
+    "",
+    "Mohon informasi lebih lanjut. Terima kasih.",
+  ].join("\n");
+  return `https://wa.me/${WHATSAPP_TARGET}?text=${encodeURIComponent(template)}`;
+};
 
 const inputClass =
   "w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 transition-all";
@@ -234,29 +240,34 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   const [currentUser, setCurrentUser] = useState<AppUser | null>(null);
   const [introPhase, setIntroPhase] = useState<IntroPhase>("idle");
 
+  const [loginMethod, setLoginMethod] = useState<LoginMethod>("email");
   const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
 
   const [isRegisterModalOpen, setIsRegisterModalOpen] = useState(false);
-  const [registerForm, setRegisterForm] = useState({
+  const [registerForm, setRegisterForm] = useState<{
+    name: string;
+    job: string;
+    products: ProductOption[];
+  }>({
     name: "",
-    email: "",
-    phone: "",
-    password: "",
-    confirmPassword: "",
+    job: "",
+    products: [],
   });
-  const [registerLoading, setRegisterLoading] = useState(false);
   const [registerError, setRegisterError] = useState<string | null>(null);
   const [registerSuccess, setRegisterSuccess] = useState(false);
+  const [generatedWaUrl, setGeneratedWaUrl] = useState<string>("");
 
   const [usersLoading, setUsersLoading] = useState(false);
   const [totalUsers, setTotalUsers] = useState(0);
 
   const isAdmin = currentUser?.authority === "Admin";
   const currentMenu = activeMenu ?? DEFAULT_MENU;
+  const directWaUrl = useMemo(() => buildDirectWhatsAppUrl(), []);
 
   const allowedMenus = useMemo(
     () => Object.keys(menuData).filter((m) => !ADMIN_ONLY_MENUS.includes(m) || isAdmin),
@@ -319,6 +330,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   }, [isProfileOpen]);
 
   useEffect(() => {
+    if (!isRegisterModalOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && closeRegisterModal();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [isRegisterModalOpen]);
+
+  useEffect(() => {
     if (!isLoggedIn) return;
     const controller = new AbortController();
     (async () => {
@@ -364,6 +382,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         ? {
             NickName: currentUser.name ? currentUser.name.split(" ")[0] : "User",
             Full_Name: currentUser.name || "-",
+            Username: currentUser.username || getUsernameFromEmail(currentUser.email) || "-",
             Level: currentUser.authority || "User",
             Phone: currentUser.phone || "-",
             Email: currentUser.email || "-",
@@ -391,31 +410,79 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     setIntroPhase("idle");
   }, []);
 
+  const handleLoginMethodChange = (method: LoginMethod) => {
+    setLoginMethod(method);
+    setLoginError(null);
+  };
+
   const handleLogin = async (event: React.FormEvent) => {
     event.preventDefault();
     setLoginError(null);
 
-    if (!email.trim() || !password) {
-      setLoginError("Email dan kata sandi wajib diisi.");
+    const identifier = (loginMethod === "email" ? email : username).trim().toLowerCase();
+
+    if (!identifier || !password) {
+      setLoginError(
+        loginMethod === "email"
+          ? "Email dan kata sandi wajib diisi."
+          : "Username dan kata sandi wajib diisi."
+      );
       return;
     }
 
     setLoginLoading(true);
     try {
-      const response = await fetch("/api/users");
+      const response = await fetch("/api/users", { cache: "no-store" });
       const users = await response.json();
       if (!response.ok) throw new Error(users.error || "Gagal terhubung ke server.");
 
-      const foundUser = users.find(
-        (u: AppUser) => u.email?.toLowerCase() === email.trim().toLowerCase() && u.password === password
-      );
+      const userList: AppUser[] = Array.isArray(users) ? users : [];
+      const foundUser = userList.find((u) => {
+        if (u.password !== password) return false;
+
+        if (loginMethod === "email") {
+          return u.email?.trim().toLowerCase() === identifier;
+        }
+
+        const resolvedUsername = u.username?.trim()
+          ? u.username.trim().toLowerCase()
+          : getUsernameFromEmail(u.email);
+
+        return Boolean(resolvedUsername) && resolvedUsername === identifier;
+      });
 
       if (foundUser) {
-        persistLogin(foundUser);
-        setTotalUsers(users.length);
+        let loggedInUser: AppUser = {
+          ...foundUser,
+          username: foundUser.username?.trim() || getUsernameFromEmail(foundUser.email),
+        };
+
+        try {
+          const patchResponse = await fetch("/api/users", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: foundUser.id }),
+          });
+          if (patchResponse.ok) {
+            const updatedData = await patchResponse.json();
+            const updatedRow = Array.isArray(updatedData) ? updatedData[0] : updatedData;
+            if (updatedRow?.updated_at) {
+              loggedInUser = { ...loggedInUser, updated_at: updatedRow.updated_at };
+            }
+          }
+        } catch (patchError) {
+          console.error("Gagal memperbarui updated_at login:", patchError);
+        }
+
+        persistLogin(loggedInUser);
+        setTotalUsers(userList.length);
         router.push(DEFAULT_ROUTE);
       } else {
-        setLoginError("Email atau kata sandi yang Anda masukkan salah.");
+        setLoginError(
+          loginMethod === "email"
+            ? "Email atau kata sandi yang Anda masukkan salah."
+            : "Username atau kata sandi yang Anda masukkan salah."
+        );
       }
     } catch (err) {
       setLoginError(err instanceof Error ? err.message : "Terjadi kesalahan pada sistem.");
@@ -428,9 +495,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     const mockDevAdmin: AppUser = {
       id: "999-DEV",
       name: "Developer Admin",
+      username: "dev.admin",
       email: "dev.admin@teriothq.local",
       authority: "Admin",
       phone: "0812-DEV-MODE",
+      updated_at: new Date().toISOString(),
     };
     persistLogin(mockDevAdmin);
     setTotalUsers(1);
@@ -445,59 +514,72 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     localStorage.removeItem(STORAGE_KEYS.user);
     localStorage.removeItem(STORAGE_KEYS.activeMenu);
 
+    setLoginMethod("email");
     setEmail("");
+    setUsername("");
     setPassword("");
+    setLoginError(null);
     setActiveMenu(null);
     setIsSidebarOpen(false);
     setIsProfileOpen(false);
     router.push("/");
   };
 
+  const openRegisterModal = () => {
+    setRegisterError(null);
+    setRegisterSuccess(false);
+    setGeneratedWaUrl("");
+    setIsRegisterModalOpen(true);
+  };
+
   const closeRegisterModal = () => {
     setIsRegisterModalOpen(false);
     setRegisterSuccess(false);
     setRegisterError(null);
-    setRegisterForm({ name: "", email: "", phone: "", password: "", confirmPassword: "" });
+    setGeneratedWaUrl("");
+    setRegisterForm({ name: "", job: "", products: [] });
   };
 
-  const handleRegisterSubmit = async (event: React.FormEvent) => {
+  const toggleProductSelection = (product: ProductOption) => {
+    setRegisterForm((prev) => ({
+      ...prev,
+      products: prev.products.includes(product)
+        ? prev.products.filter((item) => item !== product)
+        : [...prev.products, product],
+    }));
+  };
+
+  const handleRegisterSubmit = (event: React.FormEvent) => {
     event.preventDefault();
     setRegisterError(null);
 
-    if (!registerForm.name.trim() || !registerForm.email.trim() || !registerForm.password) {
-      setRegisterError("Nama, email, dan kata sandi wajib diisi.");
+    const trimmedName = registerForm.name.trim();
+    const trimmedJob = registerForm.job.trim();
+
+    if (!trimmedName || !trimmedJob) {
+      setRegisterError("Nama lengkap dan pekerjaan wajib diisi.");
       return;
     }
-    if (registerForm.password !== registerForm.confirmPassword) {
-      setRegisterError("Kata sandi dan konfirmasi kata sandi tidak cocok.");
+
+    if (registerForm.products.length === 0) {
+      setRegisterError("Pilih minimal satu produk yang diminati.");
       return;
     }
 
-    setRegisterLoading(true);
-    try {
-      const payload = {
-        name: registerForm.name,
-        email: registerForm.email.trim().toLowerCase(),
-        phone: registerForm.phone,
-        password: registerForm.password,
-        authority: "User",
-      };
+    const message = [
+      "Halo Tim Transindo AIOT Studio, saya ingin mendaftar akun baru:",
+      "",
+      `- Nama: ${trimmedName}`,
+      `- Pekerjaan: ${trimmedJob}`,
+      `- Produk yang diminati: ${registerForm.products.join(", ")}`,
+      "",
+      "Mohon informasi lebih lanjut. Terima kasih.",
+    ].join("\n");
 
-      const response = await fetch("/api/users", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Gagal melakukan registrasi.");
-
-      setRegisterSuccess(true);
-      setRegisterForm({ name: "", email: "", phone: "", password: "", confirmPassword: "" });
-    } catch (err) {
-      setRegisterError(err instanceof Error ? err.message : "Terjadi kesalahan pada server.");
-    } finally {
-      setRegisterLoading(false);
-    }
+    const waUrl = `https://wa.me/${WHATSAPP_TARGET}?text=${encodeURIComponent(message)}`;
+    setGeneratedWaUrl(waUrl);
+    setRegisterSuccess(true);
+    window.open(waUrl, "_blank", "noopener,noreferrer");
   };
 
   return (
@@ -558,7 +640,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                   </h1>
 
                   <p className="mt-3 text-sm text-slate-500 dark:text-slate-400 font-medium">
-                    Silakan masuk untuk mengakses sistem.
+                    Silakan masuk menggunakan email atau username.
                   </p>
                 </div>
 
@@ -570,18 +652,60 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 )}
 
                 <form onSubmit={handleLogin} className="flex flex-col gap-5">
+                  <div className="flex flex-col gap-2">
+                    <span className={labelClass}>Masuk Dengan</span>
+                    <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1 border border-slate-200">
+                      <button
+                        type="button"
+                        onClick={() => handleLoginMethodChange("email")}
+                        className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition-all ${
+                          loginMethod === "email"
+                            ? "bg-white text-indigo-700 shadow-sm ring-1 ring-slate-200/80"
+                            : "text-slate-500 hover:text-slate-700"
+                        }`}
+                      >
+                        <Mail className="h-3.5 w-3.5" />
+                        Email
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleLoginMethodChange("username")}
+                        className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition-all ${
+                          loginMethod === "username"
+                            ? "bg-white text-indigo-700 shadow-sm ring-1 ring-slate-200/80"
+                            : "text-slate-500 hover:text-slate-700"
+                        }`}
+                      >
+                        <User className="h-3.5 w-3.5" />
+                        Username
+                      </button>
+                    </div>
+                  </div>
+
                   <label className="flex flex-col gap-2 text-sm">
-                    <span className={labelClass}>Alamat Email</span>
+                    <span className={labelClass}>
+                      {loginMethod === "email" ? "Alamat Email" : "Username"}
+                    </span>
                     <div className="relative">
-                      <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                      {loginMethod === "email" ? (
+                        <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                      ) : (
+                        <User className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                      )}
                       <input
-                        type="email"
+                        type={loginMethod === "email" ? "email" : "text"}
                         required
-                        autoComplete="email"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
+                        autoComplete={loginMethod === "email" ? "email" : "username"}
+                        value={loginMethod === "email" ? email : username}
+                        onChange={(e) =>
+                          loginMethod === "email"
+                            ? setEmail(e.target.value)
+                            : setUsername(e.target.value)
+                        }
                         className={`${inputClass} pl-10 py-3`}
-                        placeholder="contoh@email.com"
+                        placeholder={
+                          loginMethod === "email" ? "contoh@email.com" : "contoh: budi.santoso"
+                        }
                       />
                     </div>
                   </label>
@@ -641,12 +765,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                       <div className="h-px flex-1 bg-slate-200" />
                     </div>
 
-                    <a
-                      href="https://transindomu.com/production/contact"
-                      className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2.5 text-xs font-bold text-slate-700 hover:border-indigo-300 hover:text-indigo-700 hover:bg-indigo-50 transition-all flex justify-center items-center shadow-sm"
+                    <button
+                      type="button"
+                      onClick={openRegisterModal}
+                      className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2.5 text-xs font-bold text-slate-700 hover:border-emerald-300 hover:text-emerald-700 hover:bg-emerald-50 transition-all flex justify-center items-center gap-2 shadow-sm"
                     >
+                      <MessageCircle className="h-4 w-4 text-emerald-600" />
                       Belum punya akun? Daftar Sekarang
-                    </a>
+                    </button>
                   </div>
                 </form>
               </div>
@@ -656,77 +782,172 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </div>
 
             {isRegisterModalOpen && (
-              <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-in fade-in duration-200">
-                <div className="w-full max-w-md relative max-h-[90vh] overflow-y-auto custom-scrollbar rounded-3xl bg-white border border-slate-200 shadow-2xl">
+              <div
+                className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-in fade-in duration-200"
+                onClick={closeRegisterModal}
+              >
+                <div
+                  className="w-full max-w-md relative max-h-[90vh] overflow-y-auto custom-scrollbar rounded-3xl bg-white border border-slate-200 shadow-2xl"
+                  onClick={(e) => e.stopPropagation()}
+                >
                   <button
+                    type="button"
                     onClick={closeRegisterModal}
                     className="absolute top-4 right-4 p-2 text-slate-400 hover:text-slate-700 transition-colors rounded-full hover:bg-slate-100 z-10"
+                    aria-label="Tutup modal"
                   >
                     <X className="h-5 w-5" />
                   </button>
 
                   {registerSuccess ? (
-                    <div className="p-8 text-center flex flex-col items-center gap-6 animate-in zoom-in-95 duration-300">
-                      <div className="flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 border border-emerald-200 mt-4">
+                    <div className="p-8 text-center flex flex-col items-center gap-5 animate-in zoom-in-95 duration-300">
+                      <div className="flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 border border-emerald-200 mt-2">
                         <CheckCircle2 className="h-8 w-8 text-emerald-600" />
                       </div>
                       <div className="space-y-2">
-                        <h2 className="text-2xl font-extrabold tracking-tight text-slate-900">Registrasi Berhasil!</h2>
+                        <h2 className="text-xl font-extrabold tracking-tight text-slate-900">
+                          Formulir Siap Dikirim ke WhatsApp
+                        </h2>
                         <p className="text-slate-500 text-sm font-medium">
-                          Akun Anda telah berhasil dibuat. Silakan masuk menggunakan email dan kata sandi yang telah Anda daftarkan.
+                          WhatsApp ke nomor <span className="font-semibold text-slate-800">085163657641</span> telah dibuka dengan data Anda. Silakan tekan tombol Kirim di aplikasi WhatsApp.
                         </p>
                       </div>
-                      <button
-                        onClick={closeRegisterModal}
-                        className="mt-2 w-full rounded-xl bg-indigo-600 text-white px-4 py-3 text-sm font-bold hover:bg-indigo-700 transition-colors shadow-md"
-                      >
-                        Tutup & Menuju Halaman Masuk
-                      </button>
+
+                      <div className="w-full flex flex-col gap-2.5 mt-1">
+                        <a
+                          href={generatedWaUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 text-white px-4 py-3 text-sm font-bold hover:bg-emerald-700 transition-colors shadow-md"
+                        >
+                          <MessageCircle className="h-4 w-4" />
+                          Buka WhatsApp Sekarang
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={closeRegisterModal}
+                          className="w-full rounded-xl bg-slate-100 text-slate-700 px-4 py-2.5 text-sm font-semibold hover:bg-slate-200 transition-colors"
+                        >
+                          Tutup
+                        </button>
+                      </div>
                     </div>
                   ) : (
-                    <div className="p-8 flex flex-col gap-6 animate-in zoom-in-95 duration-300">
-                      <div className="flex flex-col gap-2 text-center mt-2">
-                        <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">Buat Akun Baru</h1>
-                        <p className="text-sm text-slate-500 font-medium">Lengkapi data di bawah ini untuk mendaftar.</p>
+                    <div className="p-7 sm:p-8 flex flex-col gap-5 animate-in zoom-in-95 duration-300">
+                      <div className="flex flex-col gap-1.5 text-center mt-1">
+                        <div className="mx-auto mb-1 h-12 w-12 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center">
+                          <MessageCircle className="h-6 w-6 text-emerald-600" />
+                        </div>
+                        <h2 className="text-xl font-extrabold tracking-tight text-slate-900">
+                          Daftar Akun Baru
+                        </h2>
+                        <p className="text-sm text-slate-500">
+                          Isi formulir singkat di bawah, data akan diteruskan otomatis ke WhatsApp admin (<span className="font-semibold text-slate-700">085163657641</span>).
+                        </p>
                       </div>
 
                       {registerError && (
-                        <div className="flex items-start gap-3 rounded-xl bg-red-50 border border-red-200 p-4 text-sm text-red-600 font-semibold">
-                          <AlertCircle className="h-5 w-5 shrink-0" />
-                          {registerError}
+                        <div className="flex items-start gap-2.5 rounded-xl bg-red-50 border border-red-200 p-3.5 text-xs text-red-600 font-semibold">
+                          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                          <span>{registerError}</span>
                         </div>
                       )}
 
                       <form onSubmit={handleRegisterSubmit} className="flex flex-col gap-4">
-                        {[
-                          { key: "name", label: "Nama Lengkap", type: "text", required: true },
-                          { key: "email", label: "Alamat Email", type: "email", required: true },
-                          { key: "phone", label: "Nomor Telepon", type: "tel", required: false },
-                          { key: "password", label: "Kata Sandi", type: "password", required: true },
-                          { key: "confirmPassword", label: "Konfirmasi Kata Sandi", type: "password", required: true },
-                        ].map((f) => (
-                          <label key={f.key} className="flex flex-col gap-2 text-sm">
-                            <span className={labelClass}>
-                              {f.label} {f.required && <span className="text-red-500">*</span>}
-                            </span>
+                        <label className="flex flex-col gap-1.5 text-sm">
+                          <span className={labelClass}>
+                            Nama Lengkap <span className="text-red-500">*</span>
+                          </span>
+                          <div className="relative">
+                            <User className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
                             <input
-                              type={f.type}
-                              required={f.required}
-                              value={registerForm[f.key as keyof typeof registerForm]}
-                              onChange={(e) => setRegisterForm({ ...registerForm, [f.key]: e.target.value })}
-                              className={inputClass}
+                              type="text"
+                              required
+                              value={registerForm.name}
+                              onChange={(e) => setRegisterForm({ ...registerForm, name: e.target.value })}
+                              placeholder="Masukkan nama Anda"
+                              className={`${inputClass} pl-10`}
                             />
-                          </label>
-                        ))}
+                          </div>
+                        </label>
+
+                        <label className="flex flex-col gap-1.5 text-sm">
+                          <span className={labelClass}>
+                            Pekerjaan / Jabatan <span className="text-red-500">*</span>
+                          </span>
+                          <div className="relative">
+                            <Briefcase className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                            <input
+                              type="text"
+                              required
+                              value={registerForm.job}
+                              onChange={(e) => setRegisterForm({ ...registerForm, job: e.target.value })}
+                              placeholder="Contoh: Engineering Manager / Staff Produksi"
+                              className={`${inputClass} pl-10`}
+                            />
+                          </div>
+                        </label>
+
+                        <div className="flex flex-col gap-2 text-sm">
+                          <span className={labelClass}>
+                            Produk yang Diminati <span className="text-red-500">*</span>
+                          </span>
+                          <div className="grid grid-cols-2 gap-2.5">
+                            {PRODUCT_OPTIONS.map((product) => {
+                              const selected = registerForm.products.includes(product);
+                              return (
+                                <button
+                                  key={product}
+                                  type="button"
+                                  onClick={() => toggleProductSelection(product)}
+                                  className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-sm font-semibold transition-all ${
+                                    selected
+                                      ? "bg-indigo-50 border-indigo-500 text-indigo-700 ring-2 ring-indigo-100"
+                                      : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-white hover:border-slate-300"
+                                  }`}
+                                >
+                                  <span>{product}</span>
+                                  <span
+                                    className={`h-4 w-4 rounded-md border flex items-center justify-center ${
+                                      selected
+                                        ? "bg-indigo-600 border-indigo-600 text-white"
+                                        : "border-slate-300 bg-white"
+                                    }`}
+                                  >
+                                    {selected && <Check className="h-3 w-3" />}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
 
                         <button
                           type="submit"
-                          disabled={registerLoading}
-                          className="mt-3 w-full rounded-xl bg-indigo-600 text-white px-4 py-3 text-sm font-bold hover:bg-indigo-700 shadow-md disabled:opacity-70 disabled:cursor-not-allowed transition-all flex justify-center items-center gap-2"
+                          className="mt-2 w-full rounded-xl bg-emerald-600 text-white px-4 py-3 text-sm font-bold hover:bg-emerald-700 shadow-md shadow-emerald-200 transition-all flex justify-center items-center gap-2"
                         >
-                          {registerLoading && <Loader2 className="h-4 w-4 animate-spin" />}
-                          {registerLoading ? "Memproses..." : "Daftar Sekarang"}
+                          <MessageCircle className="h-4 w-4" />
+                          Kirim Formulir ke WhatsApp
                         </button>
+
+                        <div className="flex items-center gap-3">
+                          <div className="h-px flex-1 bg-slate-200" />
+                          <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                            atau
+                          </span>
+                          <div className="h-px flex-1 bg-slate-200" />
+                        </div>
+
+                        <a
+                          href={directWaUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-full rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-4 py-2.5 text-xs font-semibold transition-all flex justify-center items-center gap-1.5"
+                        >
+                          Langsung Buka WhatsApp &amp; Isi Format di Chat
+                          <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
+                        </a>
                       </form>
                     </div>
                   )}
@@ -842,6 +1063,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                             </div>
                             <div className="p-4 space-y-3 text-xs">
                               {[
+                                ["Username", activeUser.Username],
                                 ["Email", activeUser.Email],
                                 ["Phone", activeUser.Phone],
                                 ["ID", activeUser.ID_no],
@@ -913,6 +1135,20 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 
                     <nav className="flex-1 overflow-y-auto space-y-1 px-3 pb-6 custom-scrollbar">
                       {menuData[currentMenu]?.map((item, index) => {
+                        if (item.locked) {
+                          return (
+                            <div
+                              key={`${item.label}-${index}`}
+                              aria-disabled="true"
+                              title="Fitur terkunci"
+                              className="flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium text-slate-400 opacity-60 cursor-not-allowed select-none"
+                            >
+                              <span>{item.label}</span>
+                              <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                            </div>
+                          );
+                        }
+
                         if (item.subItems) {
                           const isExpanded = expandedMenu === item.label;
                           const hasActiveChild = item.subItems.some((s) => s.href === pathname);
@@ -942,6 +1178,19 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                                 <div className="overflow-hidden">
                                   <div className="ml-4 mt-1 mb-2 space-y-0.5 border-l-2 border-slate-100 pl-2">
                                     {item.subItems.map((sub, subIdx) => {
+                                      if (sub.locked) {
+                                        return (
+                                          <div
+                                            key={`${sub.label}-${subIdx}`}
+                                            aria-disabled="true"
+                                            title="Fitur terkunci"
+                                            className="flex items-center justify-between px-3 py-2 rounded-md text-xs font-medium text-slate-400 opacity-60 cursor-not-allowed select-none"
+                                          >
+                                            <span>{sub.label}</span>
+                                            <Lock className="h-3 w-3 shrink-0 text-slate-400" />
+                                          </div>
+                                        );
+                                      }
                                       const isActive = pathname === sub.href;
                                       return (
                                         <Link
@@ -1006,10 +1255,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             {introPhase !== "idle" && (
               <Intro duration={INTRO_DURATION} onReveal={handleIntroReveal} onFinish={handleIntroFinish} />
             )}
+
+            {introPhase !== "playing" && <TransindoChatbot />}
           </>
         )}
-
-        <TransindoChatbot />
       </body>
     </html>
   );

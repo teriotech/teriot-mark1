@@ -1,11 +1,15 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { RefreshCw, Download, RotateCcw, Compass, Pause, Play, X, Sun, Moon } from 'lucide-react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import {
+  ResponsiveContainer, BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip,
+} from 'recharts';
 
 const BTN =
   'inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold font-mono transition-colors bg-[var(--btn)] text-[var(--ink)] border border-[var(--line)] rounded shadow-sm hover:bg-[var(--btnh)] disabled:opacity-50';
@@ -695,30 +699,62 @@ function HistoryPopup({ k, rows, delay, onClose }: { k: SensorKey; rows: Row[]; 
   );
 }
 
+interface VesselSummaryMetrics {
+  values: Values;
+  levelPct: number;
+  alarms: SensorKey[];
+  autoRefresh: boolean;
+  totalRows: number;
+}
+
 interface AiSummaryProps {
   dark: boolean;
   pageKey: string;
   pageName: string;
+  summaryMetrics: VesselSummaryMetrics;
   getSnapshot: () => string;
+  getLiveData: () => Record<string, unknown>;
 }
 
 const AI_STEPS = [
-  { title: "Langkah 1 dari 3", text: "Klik tombol AI Summary untuk meminta ringkasan kondisi halaman ini." },
-  { title: "Langkah 2 dari 3", text: "Baca ringkasan yang muncul: kondisi saat ini, anomali atau risiko, dan rekomendasi tindakan." },
-  { title: "Langkah 3 dari 3", text: "Klik tombol close (X) untuk menutup ringkasan." },
+  { title: 'Langkah 1 dari 3', text: 'Klik tombol AI Summary untuk meminta ringkasan kondisi halaman ini.' },
+  { title: 'Langkah 2 dari 3', text: 'Baca ringkasan, grafik span instrumen, dan tabel status yang muncul.' },
+  { title: 'Langkah 3 dari 3', text: 'Klik tombol close (X) untuk menutup ringkasan.' },
 ];
 
-const aiInline = (text: string) =>
-  text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
-    part.startsWith("**") && part.endsWith("**") && part.length > 4 ? (
-      <strong key={i}>{part.slice(2, -2)}</strong>
-    ) : (
-      <React.Fragment key={i}>{part}</React.Fragment>
-    )
-  );
+const getSemanticTone = (text: string, dark: boolean): string => {
+  const lower = text.toLowerCase();
+  const isBad = /🔴|\balarm\b|\bhi\b|\blo\b|\bkritis\b|\berror\b|\bgagal\b|\bbahaya\b|\boffline\b|\banomali\b|\btidak normal\b|\bmelebihi\b|\bdibawah batas\b/.test(lower);
+  const isWarn = /🟠|\bwarning\b|\bperlu perhatian\b|\bwaspada\b|\brisiko\b|\btinggi\b|\brendah\b|\bdijeda\b|\bpaused\b/.test(lower);
+  const isGood = /🟢|\bnormal\b|\boptimal\b|\bstabil\b|\baman\b|\bok\b|\baktif\b|\btidak ada alarm\b|\btidak ada anomali\b|\bsesuai batas\b/.test(lower);
 
-const renderAiMarkdown = (src: string) => {
-  const lines = src.split("\n");
+  if (isBad && !/tidak ada[^.]*alarm|tidak ada[^.]*anomali|tidak ada[^.]*error/.test(lower)) {
+    return dark ? 'text-rose-400' : 'text-rose-600';
+  }
+  if (isWarn) {
+    return dark ? 'text-amber-300' : 'text-amber-600';
+  }
+  if (isGood) {
+    return dark ? 'text-emerald-400' : 'text-emerald-700';
+  }
+  return '';
+};
+
+const aiInline = (text: string, dark: boolean) =>
+  text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, i) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      const inner = part.slice(2, -2);
+      const tone = getSemanticTone(inner, dark);
+      return <strong key={i} className={`font-bold ${tone}`}>{inner}</strong>;
+    }
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return <code key={i} className="px-1 py-0.5 rounded bg-slate-500/15 text-[10px]">{part.slice(1, -1)}</code>;
+    }
+    return <React.Fragment key={i}>{part}</React.Fragment>;
+  });
+
+const renderAiMarkdown = (src: string, dark: boolean) => {
+  const lines = src.split('\n');
   const out: React.ReactNode[] = [];
   let i = 0;
   while (i < lines.length) {
@@ -727,24 +763,24 @@ const renderAiMarkdown = (src: string) => {
       i++;
       continue;
     }
-    if (line.startsWith("|")) {
+    if (line.startsWith('|')) {
       const rows: string[][] = [];
-      while (i < lines.length && lines[i].trim().startsWith("|")) {
-        const cells = lines[i].trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+      while (i < lines.length && lines[i].trim().startsWith('|')) {
+        const cells = lines[i].trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
         if (!cells.every((c) => /^:?-{2,}:?$/.test(c))) rows.push(cells);
         i++;
       }
       out.push(
-        <div key={out.length} className="overflow-x-auto">
+        <div key={out.length} className="overflow-x-auto rounded border border-slate-500/25">
           <table className="w-full text-[11px] border-collapse">
             <tbody>
               {rows.map((r, ri) => (
-                <tr key={ri} className="border-t border-slate-500/20">
+                <tr key={ri} className={ri === 0 ? 'bg-slate-500/10' : 'border-t border-slate-500/20'}>
                   {r.map((c, ci) =>
                     ri === 0 ? (
-                      <th key={ci} className="text-left font-bold px-2 py-1">{aiInline(c)}</th>
+                      <th key={ci} className="text-left font-bold px-2 py-1.5">{aiInline(c, dark)}</th>
                     ) : (
-                      <td key={ci} className="px-2 py-1">{aiInline(c)}</td>
+                      <td key={ci} className={`px-2 py-1.5 ${getSemanticTone(c, dark)}`}>{aiInline(c, dark)}</td>
                     )
                   )}
                 </tr>
@@ -758,39 +794,41 @@ const renderAiMarkdown = (src: string) => {
     if (/^[-*•]\s+/.test(line)) {
       const items: string[] = [];
       while (i < lines.length && /^[-*•]\s+/.test(lines[i].trim())) {
-        items.push(lines[i].trim().replace(/^[-*•]\s+/, ""));
+        items.push(lines[i].trim().replace(/^[-*•]\s+/, ''));
         i++;
       }
       out.push(
-        <ul key={out.length} className="space-y-1 list-disc pl-4">
+        <ul key={out.length} className="space-y-1.5 list-disc pl-4">
           {items.map((t, k) => (
-            <li key={k}>{aiInline(t)}</li>
+            <li key={k} className={getSemanticTone(t, dark)}>{aiInline(t, dark)}</li>
           ))}
         </ul>
       );
       continue;
     }
     if (/^#{1,4}\s+/.test(line)) {
+      const headingText = line.replace(/^#{1,4}\s+/, '');
       out.push(
-        <p key={out.length} className="font-bold uppercase tracking-wider text-[11px] pt-1">
-          {aiInline(line.replace(/^#{1,4}\s+/, ""))}
+        <p key={out.length} className={`font-bold uppercase tracking-wider text-[11px] pt-1 ${getSemanticTone(headingText, dark)}`}>
+          {aiInline(headingText, dark)}
         </p>
       );
       i++;
       continue;
     }
-    out.push(<p key={out.length}>{aiInline(line)}</p>);
+    out.push(<p key={out.length} className={getSemanticTone(line, dark)}>{aiInline(line, dark)}</p>);
     i++;
   }
   return out;
 };
 
-function AiSummary({ dark, pageKey, pageName, getSnapshot }: AiSummaryProps) {
+function AiSummary({ dark, pageKey, pageName, summaryMetrics, getSnapshot, getLiveData }: AiSummaryProps) {
   const storageKey = `ai-guide-${pageKey}`;
+  const [mounted, setMounted] = useState(false);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [reply, setReply] = useState("");
-  const [error, setError] = useState("");
+  const [reply, setReply] = useState('');
+  const [error, setError] = useState('');
   const [step, setStep] = useState(-1);
   const [rect, setRect] = useState<DOMRect | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
@@ -800,29 +838,41 @@ function AiSummary({ dark, pageKey, pageName, getSnapshot }: AiSummaryProps) {
 
   const ui = dark
     ? {
-        panel: "bg-[#07111f]/95 border-cyan-400/30 text-cyan-50 backdrop-blur-md shadow-[0_0_0_1px_rgba(34,211,238,0.08),0_16px_48px_-12px_rgba(34,211,238,0.45)]",
-        divider: "border-cyan-400/20",
-        accent: "text-cyan-300",
-        muted: "text-slate-400",
-        btn: "bg-cyan-400/20 text-cyan-100 border-cyan-400/60 shadow-[0_0_16px_rgba(34,211,238,0.35)] hover:bg-cyan-400/30",
-        ghost: "bg-[#050c18] border-cyan-400/30 text-cyan-100 hover:border-cyan-300",
-        bar: "bg-cyan-400/15",
-        tip: "bg-[#07111f] border-cyan-400/50 text-cyan-50 shadow-[0_0_28px_rgba(34,211,238,0.4)]",
-        ring: "#22d3ee",
+        panel: 'bg-[#07111f]/98 border-cyan-400/40 text-cyan-50 backdrop-blur-xl shadow-[0_0_0_1px_rgba(34,211,238,0.15),0_20px_60px_-10px_rgba(0,0,0,0.85)]',
+        subcard: 'bg-[#050c18] border-cyan-400/20',
+        divider: 'border-cyan-400/20',
+        accent: 'text-cyan-300',
+        muted: 'text-slate-400',
+        btn: 'bg-cyan-400/20 text-cyan-100 border-cyan-400/60 shadow-[0_0_16px_rgba(34,211,238,0.35)] hover:bg-cyan-400/30',
+        ghost: 'bg-[#050c18] border-cyan-400/30 text-cyan-100 hover:border-cyan-300',
+        bar: 'bg-cyan-400/15',
+        tip: 'bg-[#07111f] border-cyan-400/50 text-cyan-50 shadow-[0_0_28px_rgba(34,211,238,0.4)]',
+        ring: '#22d3ee',
         dim: 0.72,
+        axis: '#67e8f9',
+        grid: '#10233a',
+        tooltip: { backgroundColor: '#050c18', borderColor: '#155e75', color: '#cffafe' },
       }
     : {
-        panel: "bg-white border-slate-200 text-slate-800 shadow-[0_16px_40px_-16px_rgba(15,23,42,0.35)]",
-        divider: "border-slate-200",
-        accent: "text-teal-700",
-        muted: "text-slate-500",
-        btn: "bg-teal-600 text-white border-teal-600 hover:bg-teal-700",
-        ghost: "bg-white border-slate-300 text-slate-700 hover:border-teal-500",
-        bar: "bg-slate-200",
-        tip: "bg-white border-teal-500 text-slate-800 shadow-xl",
-        ring: "#0d9488",
+        panel: 'bg-white border-slate-200 text-slate-800 shadow-[0_20px_50px_-15px_rgba(15,23,42,0.35)]',
+        subcard: 'bg-slate-50 border-slate-200',
+        divider: 'border-slate-200',
+        accent: 'text-teal-700',
+        muted: 'text-slate-500',
+        btn: 'bg-teal-600 text-white border-teal-600 hover:bg-teal-700',
+        ghost: 'bg-white border-slate-300 text-slate-700 hover:border-teal-500',
+        bar: 'bg-slate-200',
+        tip: 'bg-white border-teal-500 text-slate-800 shadow-xl',
+        ring: '#0d9488',
         dim: 0.55,
+        axis: '#64748b',
+        grid: '#e2e8f0',
+        tooltip: { backgroundColor: '#ffffff', borderColor: '#e2e8f0', color: '#0f172a' },
       };
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     try {
@@ -837,21 +887,31 @@ function AiSummary({ dark, pageKey, pageName, getSnapshot }: AiSummaryProps) {
   useEffect(() => {
     if (step < 0) return;
     const target = () => (step === 0 ? btnRef.current : step === 1 ? bodyRef.current : closeRef.current);
-    const update = () => setRect(target()?.getBoundingClientRect() ?? null);
+    const update = () => {
+      const el = target();
+      if (!el) {
+        setRect(null);
+        return;
+      }
+      const r = el.getBoundingClientRect();
+      setRect(r.width > 0 && r.height > 0 ? r : null);
+    };
     update();
     const id = setInterval(update, 150);
-    window.addEventListener("resize", update);
+    window.addEventListener('resize', update);
+    window.addEventListener('scroll', update, true);
     return () => {
       clearInterval(id);
-      window.removeEventListener("resize", update);
+      window.removeEventListener('resize', update);
+      window.removeEventListener('scroll', update, true);
     };
-  }, [step]);
+  }, [step, open]);
 
   const finishGuide = useCallback(() => {
     setStep(-1);
     setRect(null);
     try {
-      localStorage.setItem(storageKey, "1");
+      localStorage.setItem(storageKey, '1');
     } catch {}
   }, [storageKey]);
 
@@ -860,41 +920,44 @@ function AiSummary({ dark, pageKey, pageName, getSnapshot }: AiSummaryProps) {
     const controller = new AbortController();
     abortRef.current = controller;
     setLoading(true);
-    setError("");
-    setReply("");
+    setError('');
+    setReply('');
     try {
-      const res = await fetch("/api/chatbot", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
+      const res = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          provider: "appverse",
-          messages: [
-            {
-              role: "user",
-              content:
-                "Buat AI Summary halaman ini dalam Bahasa Indonesia berdasarkan isi halaman. Format tiga bagian: Kondisi saat ini, Anomali atau risiko, Rekomendasi tindakan. Maksimal 150 kata, gunakan bullet singkat dan bold untuk angka penting.",
-            },
-          ],
+          provider: 'appverse',
+          mode: 'summary',
           pageContext: {
             url: window.location.pathname,
             title: pageName,
             content: getSnapshot(),
-            headings: [pageName],
-            components: ["AI Summary"],
+            headings: [pageName, 'Tampilan 3D / P&ID 2D', 'Alarm Aktif', 'Log Proses'],
+            components: ['AI Summary', 'Tampilan 3D', 'P&ID 2D', 'History Popup', 'Export Excel'],
+            data: getLiveData(),
           },
         }),
         signal: controller.signal,
       });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json.reply) throw new Error(json.error || "Gagal membuat ringkasan.");
+      const raw = await res.text();
+      let json: { reply?: string; error?: string } = {};
+      try {
+        json = JSON.parse(raw);
+      } catch {
+        throw new Error(`HTTP ${res.status}: respons server bukan JSON.`);
+      }
+      if (!res.ok || !json.reply) {
+        throw new Error(json.error || `HTTP ${res.status}: gagal membuat ringkasan.`);
+      }
       setReply(json.reply);
     } catch (e) {
       if (controller.signal.aborted) return;
-      setError(e instanceof Error ? e.message : "Gagal membuat ringkasan.");
+      setError(e instanceof Error ? e.message : 'Gagal membuat ringkasan.');
     } finally {
       if (abortRef.current === controller) setLoading(false);
     }
-  }, [getSnapshot, pageName]);
+  }, [getSnapshot, getLiveData, pageName]);
 
   const openPanel = () => {
     setOpen(true);
@@ -918,86 +981,157 @@ function AiSummary({ dark, pageKey, pageName, getSnapshot }: AiSummaryProps) {
     setStep(0);
   };
 
+  const chartData = [
+    ...KEYS.map((k) => ({
+      name: INST[k].tag,
+      span: toPercent(summaryMetrics.values[k], RANGE[k]),
+      color: alarmOf(k, summaryMetrics.values[k]) ? '#e11d48' : '#0d9488',
+    })),
+    {
+      name: 'Level',
+      span: summaryMetrics.levelPct,
+      color: summaryMetrics.levelPct >= 80 || summaryMetrics.levelPct <= 20 ? '#d97706' : '#0d9488',
+    },
+  ];
+
   const sparkle = (
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="w-3.5 h-3.5" aria-hidden="true">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="w-3.5 h-3.5 shrink-0" aria-hidden="true">
       <path strokeLinecap="round" strokeLinejoin="round" d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z" />
     </svg>
   );
 
-  return (
+  const portalContent = (
     <>
-      <div className="flex items-center gap-1.5">
-        <button
-          ref={btnRef}
-          onClick={openPanel}
-          className={`inline-flex items-center gap-1.5 border rounded px-3 py-2 text-xs font-bold font-mono uppercase tracking-wider transition-colors ${ui.btn}`}
-        >
-          {sparkle}
-          AI Summary
-        </button>
-        <button
-          onClick={replay}
-          title="Ulangi panduan"
-          aria-label="Ulangi panduan"
-          className={`border rounded w-8 h-8 text-xs font-bold font-mono transition-colors ${ui.ghost}`}
-        >
-          ?
-        </button>
-      </div>
-
       {open && (
-        <div className={`fixed z-[60] top-16 right-3 left-3 sm:left-auto sm:w-[420px] max-h-[70vh] flex flex-col border rounded ${ui.panel}`}>
-          <div className={`flex items-center justify-between gap-2 px-4 py-3 border-b ${ui.divider}`}>
-            <h3 className={`text-xs font-bold uppercase tracking-wider font-mono truncate ${ui.accent}`}>AI Summary · {pageName}</h3>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                onClick={run}
-                disabled={loading}
-                title="Muat ulang"
-                aria-label="Muat ulang ringkasan"
-                className={`border rounded w-7 h-7 text-xs font-mono transition-colors disabled:opacity-40 ${ui.ghost}`}
-              >
-                ↻
-              </button>
-              <button
-                ref={closeRef}
-                onClick={closePanel}
-                title="Tutup"
-                aria-label="Tutup ringkasan"
-                className={`border rounded w-7 h-7 text-xs font-bold font-mono transition-colors ${ui.ghost}`}
-              >
-                ✕
-              </button>
-            </div>
-          </div>
-          <div ref={bodyRef} className="p-4 overflow-y-auto min-h-[120px] text-xs leading-relaxed space-y-2 font-mono">
-            {loading && (
-              <div className="space-y-2 animate-pulse" aria-live="polite">
-                <div className={`h-3 rounded w-3/4 ${ui.bar}`} />
-                <div className={`h-3 rounded w-full ${ui.bar}`} />
-                <div className={`h-3 rounded w-5/6 ${ui.bar}`} />
-                <p className={`text-[10px] pt-1 ${ui.muted}`}>Menyusun ringkasan...</p>
-              </div>
-            )}
-            {!loading && error && (
-              <div className="space-y-2">
-                <p className="text-rose-500 font-bold">{error}</p>
-                <button onClick={run} className={`border rounded px-3 py-1.5 text-[11px] font-bold font-mono ${ui.ghost}`}>
-                  Coba lagi
+        <>
+          {step < 0 && (
+            <div
+              className="fixed inset-0 z-[9990] bg-slate-950/40 backdrop-blur-[2px]"
+              onClick={closePanel}
+              aria-hidden="true"
+            />
+          )}
+          <div className={`fixed z-[9995] top-16 right-3 left-3 sm:left-auto sm:w-[460px] max-h-[82vh] flex flex-col border rounded-lg ${ui.panel}`}>
+            <div className={`flex items-center justify-between gap-2 px-4 py-3 border-b ${ui.divider}`}>
+              <h3 className={`text-xs font-bold uppercase tracking-wider font-mono truncate ${ui.accent}`}>AI Summary · {pageName}</h3>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={run}
+                  disabled={loading}
+                  title="Muat ulang"
+                  aria-label="Muat ulang ringkasan"
+                  className={`inline-flex items-center justify-center border rounded w-7 h-7 text-xs font-mono transition-colors disabled:opacity-40 ${ui.ghost}`}
+                >
+                  ↻
+                </button>
+                <button
+                  type="button"
+                  ref={closeRef}
+                  onClick={closePanel}
+                  title="Tutup"
+                  aria-label="Tutup ringkasan"
+                  className={`inline-flex items-center justify-center border rounded w-7 h-7 text-xs font-bold font-mono transition-colors ${ui.ghost}`}
+                >
+                  ✕
                 </button>
               </div>
-            )}
-            {!loading && !error && reply && renderAiMarkdown(reply)}
+            </div>
+
+            <div ref={bodyRef} className="p-4 overflow-y-auto min-h-[160px] text-xs leading-relaxed space-y-3 font-mono">
+              <div className={`border rounded p-2.5 ${ui.subcard}`}>
+                <p className={`text-[10px] font-bold uppercase tracking-wider mb-1.5 ${ui.accent}`}>
+                  % Span Instrumen &amp; Level V-101
+                </p>
+                <div className="w-full h-[110px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={chartData} margin={{ top: 6, right: 6, left: -20, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke={ui.grid} vertical={false} />
+                      <XAxis dataKey="name" stroke={ui.axis} fontSize={10} fontFamily="monospace" />
+                      <YAxis stroke={ui.axis} fontSize={10} domain={[0, 100]} fontFamily="monospace" />
+                      <Tooltip
+                        contentStyle={{ ...ui.tooltip, borderRadius: '4px', fontSize: '10px', fontFamily: 'monospace' }}
+                        itemStyle={{ color: ui.tooltip.color }}
+                        formatter={(val: any) => [`${val}%`, 'Span']}
+                      />
+                      <Bar dataKey="span" radius={[3, 3, 0, 0]} maxBarSize={38} isAnimationActive={false}>
+                        {chartData.map((entry) => (
+                          <Cell key={entry.name} fill={entry.color} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              <div className={`overflow-x-auto border rounded ${ui.subcard}`}>
+                <table className="w-full text-[11px] border-collapse">
+                  <thead>
+                    <tr className={`border-b ${ui.divider} ${ui.muted}`}>
+                      <th className="text-left font-semibold px-2.5 py-1.5">Tag</th>
+                      <th className="text-right font-semibold px-2.5 py-1.5">Nilai</th>
+                      <th className="text-right font-semibold px-2.5 py-1.5">Sinyal</th>
+                      <th className="text-right font-semibold px-2.5 py-1.5">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {KEYS.map((k) => {
+                      const val = summaryMetrics.values[k];
+                      const alm = alarmOf(k, val);
+                      const statusTone = alm
+                        ? dark ? 'text-rose-400' : 'text-rose-600'
+                        : dark ? 'text-emerald-400' : 'text-emerald-700';
+                      return (
+                        <tr key={k} className={`border-t ${ui.divider}`}>
+                          <td className="px-2.5 py-1.5 font-bold">{INST[k].tag}</td>
+                          <td className="px-2.5 py-1.5 text-right">{val} {UNIT[k]}</td>
+                          <td className="px-2.5 py-1.5 text-right">{calculateMA(val, RANGE[k])} mA</td>
+                          <td className={`px-2.5 py-1.5 text-right font-bold ${statusTone}`}>{alm ?? 'OK'}</td>
+                        </tr>
+                      );
+                    })}
+                    <tr className={`border-t ${ui.divider}`}>
+                      <td className="px-2.5 py-1.5 font-bold">V-101</td>
+                      <td className="px-2.5 py-1.5 text-right">{summaryMetrics.levelPct}%</td>
+                      <td className="px-2.5 py-1.5 text-right">{summaryMetrics.totalRows} log</td>
+                      <td className={`px-2.5 py-1.5 text-right font-bold ${summaryMetrics.autoRefresh ? (dark ? 'text-emerald-400' : 'text-emerald-700') : (dark ? 'text-amber-300' : 'text-amber-600')}`}>
+                        {summaryMetrics.autoRefresh ? 'LIVE' : 'PAUSED'}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div className={`border-t pt-3 space-y-2 ${ui.divider}`}>
+                {loading && (
+                  <div className="space-y-2 animate-pulse" aria-live="polite">
+                    <div className={`h-3 rounded w-3/4 ${ui.bar}`} />
+                    <div className={`h-3 rounded w-full ${ui.bar}`} />
+                    <div className={`h-3 rounded w-5/6 ${ui.bar}`} />
+                    <p className={`text-[10px] pt-1 ${ui.muted}`}>Menyusun ringkasan AI...</p>
+                  </div>
+                )}
+                {!loading && error && (
+                  <div className="space-y-2">
+                    <p className={dark ? 'text-rose-400 font-bold' : 'text-rose-600 font-bold'}>{error}</p>
+                    <button type="button" onClick={run} className={`border rounded px-3 py-1.5 text-[11px] font-bold font-mono ${ui.ghost}`}>
+                      Coba lagi
+                    </button>
+                  </div>
+                )}
+                {!loading && !error && reply && renderAiMarkdown(reply, dark)}
+              </div>
+            </div>
           </div>
-        </div>
+        </>
       )}
 
       {step >= 0 && rect && (
         <div
-          className="pointer-events-none fixed z-[70] rounded transition-all duration-200"
+          className="pointer-events-none fixed z-[9998] rounded transition-all duration-200"
           style={{
-            top: rect.top - 6,
-            left: rect.left - 6,
+            top: Math.max(4, rect.top - 6),
+            left: Math.max(4, rect.left - 6),
             width: rect.width + 12,
             height: rect.height + 12,
             boxShadow: `0 0 0 9999px rgba(2,6,23,${ui.dim}), 0 0 0 2px ${ui.ring}`,
@@ -1009,26 +1143,53 @@ function AiSummary({ dark, pageKey, pageName, getSnapshot }: AiSummaryProps) {
         <div
           role="dialog"
           aria-label="Panduan AI Summary"
-          className={`fixed z-[80] bottom-4 left-1/2 -translate-x-1/2 w-[min(92vw,380px)] border rounded p-4 font-mono ${ui.tip}`}
+          className={`fixed z-[9999] bottom-4 left-1/2 -translate-x-1/2 w-[min(92vw,380px)] border rounded p-4 font-mono ${ui.tip}`}
         >
           <p className={`text-[10px] font-bold uppercase tracking-wider ${ui.accent}`}>{AI_STEPS[step].title}</p>
           <p className="text-xs mt-1.5 leading-relaxed">{AI_STEPS[step].text}</p>
           <div className="flex items-center justify-between gap-3 mt-3">
-            <button onClick={finishGuide} className={`text-[10px] font-bold uppercase tracking-wider ${ui.muted} hover:underline`}>
+            <button type="button" onClick={finishGuide} className={`text-[10px] font-bold uppercase tracking-wider ${ui.muted} hover:underline`}>
               Lewati panduan
             </button>
             {step === 1 && (
               <button
+                type="button"
                 onClick={() => setStep(2)}
                 disabled={loading}
                 className={`border rounded px-3 py-1.5 text-[11px] font-bold disabled:opacity-50 ${ui.btn}`}
               >
-                {loading ? "Menunggu ringkasan..." : "Lanjut"}
+                {loading ? 'Menunggu ringkasan...' : 'Lanjut'}
               </button>
             )}
           </div>
         </div>
       )}
+    </>
+  );
+
+  return (
+    <>
+      <div className="flex items-center gap-1.5 shrink-0">
+        <button
+          type="button"
+          ref={btnRef}
+          onClick={openPanel}
+          className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap border rounded px-3 py-1.5 text-xs font-bold font-mono uppercase tracking-wider transition-colors ${ui.btn}`}
+        >
+          {sparkle}
+          AI Summary
+        </button>
+        <button
+          type="button"
+          onClick={replay}
+          title="Ulangi panduan"
+          aria-label="Ulangi panduan"
+          className={`inline-flex items-center justify-center border rounded w-8 h-8 text-xs font-bold font-mono transition-colors shrink-0 ${ui.ghost}`}
+        >
+          ?
+        </button>
+      </div>
+      {mounted && createPortal(portalContent, document.body)}
     </>
   );
 }
@@ -1159,8 +1320,17 @@ export default function HMIDashboard() {
     flow: dashboardData.latestFlow,
   };
   const alarms = data.length ? KEYS.filter((k) => alarmOf(k, values[k])) : [];
+  const levelPct = Math.round(levelOf(values) * 100);
   const open = (k: SensorKey) => setPopups((p) => [k, ...p.filter((x) => x !== k)]);
   const recent = timeline.slice(-8).reverse();
+
+  const summaryMetrics = useMemo<VesselSummaryMetrics>(() => ({
+    values,
+    levelPct,
+    alarms,
+    autoRefresh,
+    totalRows: timeline.length,
+  }), [values.pressure, values.temperature, values.flow, levelPct, alarms.join(','), autoRefresh, timeline.length]);
 
   const getSnapshot = () => {
     const last = timeline.slice(-30);
@@ -1168,7 +1338,7 @@ export default function HMIDashboard() {
       `Unit: Unit-01 Main Separator V-101, tampilan ${viewMode === '3d' ? '3D' : 'P&ID 2D'}`,
       `Pembaruan terakhir: ${lastRefetched ? lastRefetched.toLocaleTimeString('id-ID') : '-'}, auto refresh ${autoRefresh ? 'aktif' : 'dijeda'}`,
       ...KEYS.map((k) => `${INST[k].tag} ${INST[k].name}: ${values[k]} ${UNIT[k]} (${calculateMA(values[k], RANGE[k])} mA, ${toPercent(values[k], RANGE[k])}% span), batas normal ${LIMIT[k].lo}-${LIMIT[k].hi}, status ${alarmOf(k, values[k]) ?? 'normal'}`),
-      `Estimasi level V-101: ${Math.round(levelOf(values) * 100)}%`,
+      `Estimasi level V-101: ${levelPct}%`,
       `Alarm aktif: ${alarms.length ? alarms.map((k) => `${INST[k].tag} ${alarmOf(k, values[k])}`).join(', ') : 'tidak ada'}`,
       ...KEYS.map((k) => {
         const v = last.map((r) => r[k]);
@@ -1176,6 +1346,41 @@ export default function HMIDashboard() {
       }),
       `Jumlah data tercatat: ${timeline.length}`,
     ].join('\n');
+  };
+
+  const getLiveData = () => {
+    const last = timeline.slice(-30);
+    return {
+      unit: 'Unit-01 Main Separator V-101',
+      viewMode,
+      autoRefresh,
+      levelPct,
+      totalRows: timeline.length,
+      activeAlarms: alarms.map((k) => ({
+        tag: INST[k].tag,
+        type: alarmOf(k, values[k]),
+        value: values[k],
+        unit: UNIT[k],
+      })),
+      instruments: KEYS.map((k) => {
+        const v = last.map((r) => r[k]);
+        return {
+          key: k,
+          tag: INST[k].tag,
+          name: INST[k].name,
+          value: values[k],
+          unit: UNIT[k],
+          mA: Number(toMA(values[k], RANGE[k]).toFixed(2)),
+          spanPct: toPercent(values[k], RANGE[k]),
+          limitLo: LIMIT[k].lo,
+          limitHi: LIMIT[k].hi,
+          status: alarmOf(k, values[k]) ?? 'OK',
+          recentMin: v.length ? Math.min(...v) : 0,
+          recentMax: v.length ? Math.max(...v) : 0,
+          recentAvg: v.length ? round1(v.reduce((a, b) => a + b, 0) / v.length) : 0,
+        };
+      }),
+    };
   };
 
   return (
@@ -1211,7 +1416,14 @@ export default function HMIDashboard() {
               {m === '3d' ? 'Tampilan 3D' : 'P&ID 2D'}
             </button>
           ))}
-          <AiSummary dark={dark} pageKey="hmi-vessel" pageName="Unit-01 Main Separator V-101" getSnapshot={getSnapshot} />
+          <AiSummary
+            dark={dark}
+            pageKey="hmi-vessel"
+            pageName="Unit-01 Main Separator V-101"
+            summaryMetrics={summaryMetrics}
+            getSnapshot={getSnapshot}
+            getLiveData={getLiveData}
+          />
           <button type="button" onClick={toggleTheme} className={`${BTN} ml-3`}>
             {dark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             {dark ? 'Tema terang' : 'Tema gelap'}
