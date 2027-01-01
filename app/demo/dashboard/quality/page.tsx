@@ -1,155 +1,1284 @@
 "use client";
 
-import React from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-// Dummy Data untuk Tabel Reject
-const recentRejects = [
-  { id: "RJ-1042", product: "Casing Cover A1", defect: "Goresan Permukaan", time: "10:42 AM", line: "Line 3" },
-  { id: "RJ-1043", product: "Mainboard Bracket", defect: "Dimensi Tidak Sesuai", time: "11:15 AM", line: "Line 1" },
-  { id: "RJ-1044", product: "Power Button", defect: "Warna Pudar", time: "13:05 PM", line: "Line 2" },
-  { id: "RJ-1045", product: "Cooling Fan Blade", defect: "Retak Halus", time: "14:20 PM", line: "Line 4" },
+type Theme = "light" | "dark";
+type Level = "KRITIS" | "WASPADA" | "NORMAL";
+type Tone = "bad" | "good" | "warn" | "info" | "plain";
+type Tn = "ok" | "wn" | "ng" | "na" | "in";
+
+interface AiChip {
+  label: string;
+  value: string;
+  tone: Tone;
+}
+
+interface AiState {
+  open: boolean;
+  loading: boolean;
+  text: string;
+  source: "ai" | "fallback" | null;
+  note: string;
+  stamp: string;
+  level: Level;
+  chips: AiChip[];
+}
+
+interface AiPayload {
+  content: string;
+  local: string;
+  level: Level;
+  chips: AiChip[];
+}
+
+interface AiConfig {
+  model: string;
+  title: string;
+  prompt: string;
+  headings: string[];
+  components: string[];
+  loadSteps: string[];
+}
+
+interface Rect {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+}
+
+interface GuideStep {
+  target: string;
+  title: string;
+  body: string;
+}
+
+const THEME_KEY = "ui-theme";
+const AI_INITIAL: AiState = { open: false, loading: false, text: "", source: null, note: "", stamp: "", level: "NORMAL", chips: [] };
+
+const GUIDE_STEPS: GuideStep[] = [
+  { target: "ai-open", title: "Buka AI Summary", body: "Klik tombol AI Summary untuk membuat ringkasan kondisi terbaru dari data dashboard." },
+  { target: "ai-body", title: "Baca ringkasannya", body: "Baca ringkasan eksekutif, sorotan data, risiko prioritas dan rekomendasi. Scroll jika isinya panjang." },
+  { target: "ai-close", title: "Tutup jendela", body: "Klik tombol Close untuk kembali ke dashboard. Panduan ini bisa dibuka lagi lewat tombol Guide." },
 ];
 
-export default function QualityDashboardPage() {
+const UI_CSS = `
+.ui-root{--canvas:#f8fafc;--surface:#ffffff;--surface-solid:#ffffff;--surface-2:#f8fafc;--surface-3:#f1f5f9;--bd:#e2e8f0;--bd-2:#cbd5e1;--dv:#f1f5f9;--tx:#1e293b;--tx-2:#475569;--tx-3:#64748b;--tx-4:#94a3b8;--pri:#2563eb;--pri-h:#1d4ed8;--pri-on:#ffffff;--pri-soft:#eff6ff;--pri-bd:#bfdbfe;--pri-tx:#1d4ed8;--strong:#334155;--ok-bg:#ecfdf5;--ok-tx:#047857;--ok-bd:#a7f3d0;--ok:#10b981;--wn-bg:#fffbeb;--wn-tx:#b45309;--wn-bd:#fde68a;--wn:#fbbf24;--ng-bg:#fff1f2;--ng-tx:#be123c;--ng-bd:#fecdd3;--ng:#f43f5e;--na-bg:#f8fafc;--na-tx:#64748b;--na-bd:#e2e8f0;--na:#94a3b8;--in-bg:#eff6ff;--in-tx:#1d4ed8;--in-bd:#bfdbfe;--in:#3b82f6;--overlay:rgba(2,6,23,.7);--shadow:0 1px 2px rgba(15,23,42,.06);--shadow-pop:0 20px 50px -12px rgba(15,23,42,.35);--sb:#cbd5e1;--grid:transparent;color-scheme:light}
+.ui-root[data-theme="dark"]{--canvas:#060912;--surface:rgba(12,18,34,.86);--surface-solid:#0b1220;--surface-2:rgba(18,28,52,.78);--surface-3:rgba(30,44,78,.6);--bd:rgba(56,189,248,.16);--bd-2:rgba(56,189,248,.32);--dv:rgba(148,163,184,.1);--tx:#e6edf7;--tx-2:#b4c0d4;--tx-3:#8a9ab3;--tx-4:#61718c;--pri:#22d3ee;--pri-h:#67e8f9;--pri-on:#04121c;--pri-soft:rgba(34,211,238,.1);--pri-bd:rgba(34,211,238,.38);--pri-tx:#67e8f9;--strong:#155e75;--ok-bg:rgba(16,185,129,.12);--ok-tx:#6ee7b7;--ok-bd:rgba(16,185,129,.35);--ok:#34d399;--wn-bg:rgba(245,158,11,.12);--wn-tx:#fcd34d;--wn-bd:rgba(245,158,11,.35);--wn:#fbbf24;--ng-bg:rgba(244,63,94,.12);--ng-tx:#fda4af;--ng-bd:rgba(244,63,94,.4);--ng:#fb7185;--na-bg:rgba(148,163,184,.08);--na-tx:#94a3b8;--na-bd:rgba(148,163,184,.22);--na:#64748b;--in-bg:rgba(99,102,241,.14);--in-tx:#a5b4fc;--in-bd:rgba(129,140,248,.4);--in:#818cf8;--overlay:rgba(2,6,16,.78);--shadow:0 0 0 1px rgba(34,211,238,.04),0 10px 30px -14px rgba(34,211,238,.28);--shadow-pop:0 0 0 1px rgba(34,211,238,.28),0 24px 70px -10px rgba(34,211,238,.35);--sb:rgba(56,189,248,.35);--grid:rgba(56,189,248,.05);color-scheme:dark}
+.ui-root[data-theme="dark"]{background-image:radial-gradient(900px 420px at 88% -10%,rgba(124,58,237,.2),transparent 60%),radial-gradient(800px 420px at -5% 0%,rgba(34,211,238,.14),transparent 60%),linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:auto,auto,30px 30px,30px 30px}
+.ui-card{position:relative;box-shadow:var(--shadow)}
+.ui-root[data-theme="dark"] .ui-card{backdrop-filter:blur(8px)}
+.ui-root[data-theme="dark"] .ui-card::before{content:"";position:absolute;top:0;left:14px;right:14px;height:1px;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(34,211,238,.7),rgba(167,139,250,.6),transparent)}
+.ui-pop{box-shadow:var(--shadow-pop)}
+.ui-cta{background-image:linear-gradient(90deg,#2563eb,#6366f1)}
+.ui-root[data-theme="dark"] .ui-cta{background-image:linear-gradient(90deg,#0891b2,#7c3aed);box-shadow:0 0 20px -2px rgba(34,211,238,.55)}
+.ui-root[data-theme="dark"] .ui-glow{text-shadow:0 0 14px rgba(34,211,238,.45)}
+.custom-scrollbar{scrollbar-width:thin;scrollbar-color:var(--sb) transparent}
+.custom-scrollbar::-webkit-scrollbar{width:8px;height:8px}
+.custom-scrollbar::-webkit-scrollbar-thumb{background:var(--sb);border-radius:9999px}
+.custom-scrollbar::-webkit-scrollbar-track{background:transparent}
+@keyframes ui-slide{0%{transform:translateX(-100%)}100%{transform:translateX(400%)}}
+@media (prefers-reduced-motion:reduce){.ui-root *{animation-duration:.01ms!important;animation-iteration-count:1!important}}
+`;
+
+const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ");
+const limit = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+function readStore(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStore(key: string, value: string) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    return;
+  }
+}
+
+const BADGE: Record<Tn, string> = {
+  ok: "border-[color:var(--ok-bd)] bg-[color:var(--ok-bg)] text-[color:var(--ok-tx)]",
+  wn: "border-[color:var(--wn-bd)] bg-[color:var(--wn-bg)] text-[color:var(--wn-tx)]",
+  ng: "border-[color:var(--ng-bd)] bg-[color:var(--ng-bg)] text-[color:var(--ng-tx)]",
+  na: "border-[color:var(--na-bd)] bg-[color:var(--na-bg)] text-[color:var(--na-tx)]",
+  in: "border-[color:var(--in-bd)] bg-[color:var(--in-bg)] text-[color:var(--in-tx)]",
+};
+const DOT: Record<Tn, string> = {
+  ok: "bg-[color:var(--ok)]",
+  wn: "bg-[color:var(--wn)]",
+  ng: "bg-[color:var(--ng)]",
+  na: "bg-[color:var(--na)]",
+  in: "bg-[color:var(--in)]",
+};
+const TXT: Record<Tn, string> = {
+  ok: "text-[color:var(--ok-tx)]",
+  wn: "text-[color:var(--wn-tx)]",
+  ng: "text-[color:var(--ng-tx)]",
+  na: "text-[color:var(--na-tx)]",
+  in: "text-[color:var(--in-tx)]",
+};
+const SOFT: Record<Tn, string> = {
+  ok: "bg-[color:var(--ok-bg)]",
+  wn: "bg-[color:var(--wn-bg)]",
+  ng: "bg-[color:var(--ng-bg)]",
+  na: "bg-[color:var(--na-bg)]",
+  in: "bg-[color:var(--in-bg)]",
+};
+const BAR: Record<Tn, string> = {
+  ok: "border-l-[color:var(--ok)]",
+  wn: "border-l-[color:var(--wn)]",
+  ng: "border-l-[color:var(--ng)]",
+  na: "border-l-[color:var(--na)]",
+  in: "border-l-[color:var(--in)]",
+};
+const TONE_TN: Record<Tone, Tn> = { bad: "ng", good: "ok", warn: "wn", info: "in", plain: "na" };
+const LEVEL_TN: Record<Level, Tn> = { KRITIS: "ng", WASPADA: "wn", NORMAL: "ok" };
+
+const FOCUS = "focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--pri)]";
+
+const T = {
+  card: "rounded-xl border border-[color:var(--bd)] bg-[color:var(--surface)] ui-card",
+  cardHead: "flex items-center justify-between gap-2 border-b border-[color:var(--bd)] bg-[color:var(--surface-2)] px-3 py-2",
+  cardTitle: "text-xs font-extrabold text-[color:var(--tx)]",
+  tile: "rounded-lg border border-[color:var(--bd)] bg-[color:var(--surface)] px-2.5 py-1.5 ui-card",
+  inner: "rounded-lg border border-[color:var(--bd)] bg-[color:var(--surface-2)] p-2.5",
+  labelBase: "text-[9px] font-extrabold uppercase tracking-wide",
+  label: "text-[9px] font-extrabold uppercase tracking-wide text-[color:var(--tx-3)]",
+  micro: "text-[8px] font-extrabold uppercase tracking-wider text-[color:var(--tx-4)]",
+  body: "text-[11px] text-[color:var(--tx-2)]",
+  meta: "text-[10px] text-[color:var(--tx-3)]",
+  hint: "text-[10px] font-medium text-[color:var(--tx-4)]",
+  th: "whitespace-nowrap border-b border-[color:var(--bd)] px-2.5 py-2.5 text-[10px] font-extrabold uppercase tracking-wide",
+  td: "whitespace-nowrap px-2.5 py-2",
+  chip: "inline-flex items-center gap-0.5 rounded border px-1 py-px text-[8px] font-extrabold leading-none",
+  pill: "inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[9px] font-extrabold",
+  empty: "px-4 py-10 text-center text-xs font-medium text-[color:var(--tx-4)]",
+};
+
+const btnBase = `inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border px-3 text-[11px] font-bold transition disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS}`;
+const btnGhost = `${btnBase} border-[color:var(--bd-2)] bg-[color:var(--surface)] text-[color:var(--tx-2)] hover:bg-[color:var(--surface-3)]`;
+const btnStrong = `${btnBase} border-[color:var(--strong)] bg-[color:var(--strong)] text-white shadow-sm hover:brightness-110`;
+const btnSoft = `${btnBase} border-[color:var(--pri-bd)] bg-[color:var(--pri-soft)] text-[color:var(--pri-tx)] hover:brightness-95`;
+const btnPrimarySm = `inline-flex h-7 items-center justify-center rounded-md bg-[color:var(--pri)] px-3 text-[11px] font-bold text-[color:var(--pri-on)] transition hover:bg-[color:var(--pri-h)] disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS}`;
+const btnMicro = `rounded border border-[color:var(--bd-2)] bg-[color:var(--surface)] px-1.5 py-0.5 text-[10px] font-bold text-[color:var(--tx-2)] transition hover:bg-[color:var(--surface-3)] disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS}`;
+const inputCls = `h-7 w-full rounded-md border border-[color:var(--bd-2)] bg-[color:var(--surface)] px-2 text-[10px] font-medium text-[color:var(--tx)] outline-none transition placeholder:text-[color:var(--tx-4)] focus:border-[color:var(--pri)] focus:ring-2 focus:ring-[color:var(--pri-soft)]`;
+const segWrap = "inline-flex items-center rounded-lg bg-[color:var(--surface-3)] p-0.5";
+const segBtn = (on: boolean) =>
+  cx(
+    "inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-[11px] font-bold transition",
+    FOCUS,
+    on ? "bg-[color:var(--surface-solid)] text-[color:var(--tx)] shadow-sm ring-1 ring-[color:var(--bd-2)]" : "text-[color:var(--tx-3)] hover:text-[color:var(--tx)]"
+  );
+
+function useTheme() {
+  const [theme, setTheme] = useState<Theme>("light");
+  useEffect(() => {
+    const saved = readStore(THEME_KEY);
+    if (saved === "dark" || saved === "light") setTheme(saved);
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === THEME_KEY && (e.newValue === "dark" || e.newValue === "light")) setTheme(e.newValue);
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+  const toggle = useCallback(() => {
+    setTheme((prev) => {
+      const next: Theme = prev === "light" ? "dark" : "light";
+      writeStore(THEME_KEY, next);
+      return next;
+    });
+  }, []);
+  return { theme, toggle };
+}
+
+function useClock() {
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => {
+    setNow(new Date());
+    const t = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return now;
+}
+
+function useGuide(pageKey: string) {
+  const storeKey = `ai-guide-done:${pageKey}`;
+  const [step, setStep] = useState(-1);
+  const stepRef = useRef(-1);
+  useEffect(() => {
+    stepRef.current = step;
+  }, [step]);
+  useEffect(() => {
+    if (readStore(storeKey) === "1") return;
+    const t = setTimeout(() => setStep(0), 600);
+    return () => clearTimeout(t);
+  }, [storeKey]);
+  const finish = useCallback(() => {
+    writeStore(storeKey, "1");
+    setStep(-1);
+  }, [storeKey]);
+  const restart = useCallback(() => setStep(0), []);
+  const goto = useCallback((n: number) => setStep(n), []);
+  const move = useCallback((from: number, to: number) => {
+    if (stepRef.current === from) setStep(to);
+  }, []);
+  const complete = useCallback(
+    (min: number) => {
+      if (stepRef.current >= min) finish();
+    },
+    [finish]
+  );
+  return { step, finish, restart, goto, move, complete };
+}
+
+function makePrompt(subject: string, bullets: string[], riskHint: string): string {
+  return [
+    `Buat AI Summary ${subject} berdasarkan data poin-poin yang tampil di dashboard (lihat KONTEN & TEKS HALAMAN).`,
+    "ATURAN: tanpa sapaan, pembuka, atau penutup. Gunakan PERSIS struktur markdown berikut, tiap bullet maksimal 1 baris (±20 kata), angka persis dari data, jangan mengarang.",
+    "Beri **bold** pada angka penting, kode/ID, dan kata status (KRITIS, WASPADA, NORMAL, BREAKDOWN, OVERDUE).",
+    "",
+    "## Ringkasan Eksekutif",
+    "(1-2 kalimat: status KRITIS/WASPADA/NORMAL dan alasan utama)",
+    "## Sorotan Data",
+    ...bullets.map((b) => `• **${b}:** ...`),
+    "## Risiko Prioritas",
+    `(maks 3 bullet; ${riskHint})`,
+    "## Rekomendasi",
+    "1. ... 2. ... 3. ... (tiga aksi singkat, sebut ID atau jumlah)",
+  ].join("\n");
+}
+
+function useAiSummary(cfg: AiConfig, build: (stamp: string) => AiPayload, hooks: { onStart: () => void; onClose: () => void }) {
+  const [state, setState] = useState<AiState>(AI_INITIAL);
+  const [copied, setCopied] = useState(false);
+  const reqRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+  const liveRef = useRef({ cfg, build, hooks });
+
+  useEffect(() => {
+    liveRef.current = { cfg, build, hooks };
+  });
+
+  useEffect(() => {
+    return () => abortRef.current?.abort();
+  }, []);
+
+  const close = useCallback(() => {
+    reqRef.current++;
+    abortRef.current?.abort();
+    setState((p) => ({ ...p, open: false, loading: false }));
+    liveRef.current.hooks.onClose();
+  }, []);
+
+  const generate = useCallback(async () => {
+    const { cfg: c, build: b, hooks: h } = liveRef.current;
+    const stamp = new Date().toLocaleTimeString("en-GB");
+    const payload = b(stamp);
+    const reqId = ++reqRef.current;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const timeout = setTimeout(() => controller.abort(), 45000);
+
+    setCopied(false);
+    setState({ open: true, loading: true, text: "", source: null, note: "", stamp, level: payload.level, chips: payload.chips });
+    h.onStart();
+
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: c.model,
+          messages: [{ role: "user", content: c.prompt }],
+          pageContext: {
+            url: window.location.pathname,
+            title: document.title || c.title,
+            headings: c.headings,
+            components: c.components,
+            content: payload.content,
+          },
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { reply?: string; error?: string };
+      if (reqId !== reqRef.current) return;
+      if (!res.ok || data.error || !data.reply) throw new Error(data.error || `HTTP ${res.status}`);
+      setState((p) => ({ ...p, loading: false, text: data.reply as string, source: "ai", note: `Generated by Terra AI (By Teriot Technology)` }));
+    } catch (err) {
+      if (reqId !== reqRef.current) return;
+      const why = err instanceof Error ? err.message : "unknown error";
+      setState((p) => ({
+        ...p,
+        loading: false,
+        text: payload.local,
+        source: "fallback",
+        note: `AI server unavailable (${why}). Menampilkan ringkasan yang dihitung lokal dari data dashboard.`,
+      }));
+    } finally {
+      clearTimeout(timeout);
+    }
+  }, []);
+
+  const copy = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(state.text.replace(/\*\*/g, ""));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      return;
+    }
+  }, [state.text]);
+
+  return { state, copied, generate, close, copy };
+}
+
+const SparkIcon = ({ className = "h-4 w-4" }: { className?: string }) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+    <path d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8L12 2zM19 14l.9 2.6L22.5 17.5l-2.6.9L19 21l-.9-2.6-2.6-.9 2.6-.9L19 14zM5 15l.7 2 2 .7-2 .7L5 20.5l-.7-2-2-.7 2-.7L5 15z" />
+  </svg>
+);
+
+const SunIcon = () => (
+  <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+  </svg>
+);
+
+const MoonIcon = () => (
+  <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z" />
+  </svg>
+);
+
+const HelpIcon = () => (
+  <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="9" />
+    <path d="M9.5 9.5a2.5 2.5 0 115 0c0 1.5-2.5 2-2.5 3.5M12 17h.01" />
+  </svg>
+);
+
+const CloseIcon = () => (
+  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" aria-hidden="true">
+    <path d="M6 6l12 12M18 6L6 18" />
+  </svg>
+);
+
+function ThemeToggle({ theme, onToggle }: { theme: Theme; onToggle: () => void }) {
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 font-sans antialiased selection:bg-teal-500/20 p-4 md:p-6 flex flex-col gap-6 animate-in fade-in duration-500">
-      
-      {/* HEADER SECTION */}
-      <header className="bg-white border border-slate-200 rounded shadow-sm px-6 py-4 flex flex-col gap-1">
-        <h1 className="text-md font-bold tracking-wider text-slate-800 uppercase">
-          Quality Control <span className="text-teal-700">Dashboard</span>
-        </h1>
-        <p className="text-xs font-mono text-slate-500 mt-0.5">
-          Pantau metrik kualitas produksi, tingkat kelulusan, dan sampel reject secara real-time.
-        </p>
-      </header>
+    <div className={segWrap} role="group" aria-label="Theme">
+      {(["light", "dark"] as Theme[]).map((t) => (
+        <button
+          key={t}
+          type="button"
+          aria-pressed={theme === t}
+          onClick={() => {
+            if (theme !== t) onToggle();
+          }}
+          title={t === "light" ? "Light theme" : "Dark theme futuristic"}
+          className={segBtn(theme === t)}
+        >
+          {t === "light" ? <SunIcon /> : <MoonIcon />}
+          {t === "light" ? "Light" : "Dark"}
+        </button>
+      ))}
+    </div>
+  );
+}
 
-      {/* KPI CARDS SECTION */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Card 1: Total Inspected */}
-        <div className="bg-white border border-slate-200 p-5 rounded shadow-sm hover:border-teal-300 transition-colors group">
-          <div className="flex justify-between items-start mb-4">
-            <div className="p-2 bg-teal-50 border border-teal-200 rounded text-teal-600 group-hover:scale-110 transition-transform">
-              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-5 h-5">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 002.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 00-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 00.75-.75 2.25 2.25 0 00-.1-.664m-5.8 0A2.251 2.251 0 0113.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25zM6.75 12h.008v.008H6.75V12zm0 3h.008v.008H6.75V15zm0 3h.008v.008H6.75V18z" />
-              </svg>
-            </div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 font-mono">Hari Ini</span>
-          </div>
-          <h3 className="text-2xl font-bold text-slate-800 mb-1 font-mono">12,450</h3>
-          <p className="text-[11px] text-slate-500 font-mono">Total Unit Diinspeksi</p>
-        </div>
+function HeaderActions({ theme, onTheme, onGuide, onAi }: { theme: Theme; onTheme: () => void; onGuide: () => void; onAi: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <ThemeToggle theme={theme} onToggle={onTheme} />
+      <button type="button" onClick={onGuide} className={btnGhost} title="Tampilkan panduan langkah demi langkah">
+        <HelpIcon />
+        Guide
+      </button>
+      <button
+        type="button"
+        data-guide="ai-open"
+        onClick={onAi}
+        title="Buat ringkasan AI dari data dashboard"
+        className={`ui-cta inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold text-white shadow-md transition hover:brightness-110 ${FOCUS}`}
+      >
+        <SparkIcon className="h-3.5 w-3.5" />
+        AI Summary
+      </button>
+    </div>
+  );
+}
 
-        {/* Card 2: Pass Rate */}
-        <div className="bg-white border border-slate-200 p-5 rounded shadow-sm hover:border-teal-300 transition-colors group">
-          <div className="flex justify-between items-start mb-4">
-            <div className="p-2 bg-teal-50 border border-teal-200 rounded text-teal-600 group-hover:scale-110 transition-transform">
-              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-5 h-5">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-            </div>
-            <span className="flex items-center gap-1 text-[10px] font-bold text-teal-700 bg-teal-50 border border-teal-200 px-2 py-1 rounded font-mono">
-              ↑ 0.5%
-            </span>
-          </div>
-          <h3 className="text-2xl font-bold text-teal-600 mb-1 font-mono">98.2%</h3>
-          <p className="text-[11px] text-slate-500 font-mono">Tingkat Kelulusan (Pass Rate)</p>
+function Tile({ label, value, tn, hint, delta }: { label: string; value: string; tn: Tn; hint?: string; delta?: { text: string; tn: Tn } }) {
+  return (
+    <div className={T.tile}>
+      <div className="flex items-center justify-between gap-2">
+        <div className={cx("flex items-center gap-1.5", T.label)}>
+          <span className={cx("h-2 w-2 rounded-full", DOT[tn])} />
+          {label}
         </div>
-
-        {/* Card 3: Reject Rate */}
-        <div className="bg-white border border-slate-200 p-5 rounded shadow-sm hover:border-rose-300 transition-colors group">
-          <div className="flex justify-between items-start mb-4">
-            <div className="p-2 bg-rose-50 border border-rose-200 rounded text-rose-600 group-hover:scale-110 transition-transform">
-              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-5 h-5">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-              </svg>
-            </div>
-            <span className="flex items-center gap-1 text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-1 rounded font-mono">
-              ↓ 0.2%
-            </span>
-          </div>
-          <h3 className="text-2xl font-bold text-rose-600 mb-1 font-mono">1.8%</h3>
-          <p className="text-[11px] text-slate-500 font-mono">Tingkat Penolakan (Reject Rate)</p>
-        </div>
-
-        {/* Card 4: Pending Inspection */}
-        <div className="bg-white border border-slate-200 p-5 rounded shadow-sm hover:border-amber-300 transition-colors group">
-          <div className="flex justify-between items-start mb-4">
-            <div className="p-2 bg-amber-50 border border-amber-200 rounded text-amber-600 group-hover:scale-110 transition-transform">
-              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-5 h-5">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-            </div>
-            <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse mt-1"></span>
-          </div>
-          <h3 className="text-2xl font-bold text-slate-800 mb-1 font-mono">45</h3>
-          <p className="text-[11px] text-slate-500 font-mono">Menunggu Inspeksi (Pending)</p>
-        </div>
+        {delta && <span className={cx(T.pill, BADGE[delta.tn])}>{delta.text}</span>}
       </div>
+      <div className={cx("mt-0.5 text-lg font-black leading-tight tabular-nums", TXT[tn])}>{value}</div>
+      {hint && (
+        <div className={cx("truncate", T.meta)} title={hint}>
+          {hint}
+        </div>
+      )}
+    </div>
+  );
+}
 
-      {/* MAIN CONTENT SECTION (Table & Chart Placeholder) */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        
-        {/* Left Column: Recent Rejects Table */}
-        <div className="lg:col-span-2 bg-white border border-slate-200 rounded shadow-sm overflow-hidden flex flex-col">
-          <div className="p-4 border-b border-slate-200 flex justify-between items-center bg-slate-50">
-            <h2 className="text-xs font-bold text-teal-700 uppercase tracking-wider font-mono">Recent Reject Samples</h2>
-            <button className="text-[10px] font-bold text-slate-500 hover:text-teal-700 transition-colors uppercase tracking-wider font-mono">
-              View All
+function toneOf(t: string): Tone {
+  const s = t.toLowerCase();
+  if (/(kritis|critical|breakdown|\bdown\b|overdue|terlambat|gagal|abnormal|bahaya|not approved|tidak disetujui|alarm|melewati|melebihi|tinggi|reject|defect)/.test(s)) return "bad";
+  if (/(waspada|warning|perhatian|menunggu|pending|idle|maintenance|rendah|menurun|turun|menipis|standby)/.test(s)) return "warn";
+  if (/(normal|aman|selesai|terkendali|baik|approved|disetujui|pulih|stabil|sehat|\brun\b|aktif|naik)/.test(s)) return "good";
+  if (/\d/.test(s)) return "info";
+  return "plain";
+}
+
+const AUTO =
+  /(\b[A-Z]{2,4}-\d{2,4}\b)|(\bRp\s?\d+(?:[.,]\d+)?(?:\s?(?:M|Jt)\b)?|\b\d+(?:[.,]\d+)?\s?(?:%|°C|mm\/s|jam\b|hours?\b|PM\b|[Tt]asks?\b|items?\b|[Pp]ermit\b|unit\b|mesin\b|kejadian\b|[Tt]ools?\b|pcs\b|kW\b|produk\b)|\b\d+\/\d+\b)|(\b(?:KRITIS|BREAKDOWN|DOWN|OVERDUE|ABNORMAL|WASPADA|NORMAL|IDLE|MAINTENANCE|SELESAI|RENDAH|REJECT)\b)/g;
+
+function Auto({ text }: { text: string }) {
+  const out: React.ReactNode[] = [];
+  let last = 0;
+  Array.from(text.matchAll(AUTO)).forEach((m, i) => {
+    const idx = m.index ?? 0;
+    if (idx > last) out.push(text.slice(last, idx));
+    const tok = m[0];
+    if (m[1]) {
+      out.push(
+        <code key={i} className="rounded border border-[color:var(--bd-2)] bg-[color:var(--surface-3)] px-1 py-px text-[10px] font-extrabold text-[color:var(--tx)]">
+          {tok}
+        </code>
+      );
+    } else if (m[2]) {
+      out.push(
+        <span key={i} className="font-extrabold text-[color:var(--pri-tx)]">
+          {tok}
+        </span>
+      );
+    } else {
+      out.push(
+        <span key={i} className={cx("rounded px-1 py-px font-extrabold", TXT[TONE_TN[toneOf(tok)]], SOFT[TONE_TN[toneOf(tok)]])}>
+          {tok}
+        </span>
+      );
+    }
+    last = idx + tok.length;
+  });
+  if (last < text.length) out.push(text.slice(last));
+  return (
+    <>
+      {out.map((n, i) => (
+        <React.Fragment key={i}>{n}</React.Fragment>
+      ))}
+    </>
+  );
+}
+
+function RichInline({ text }: { text: string }) {
+  const clean = text.replace(/\*\*\s*$/, "").replace(/`/g, "");
+  const parts = clean.split(/(\*\*[^*]+\*\*)/g).filter(Boolean);
+  return (
+    <>
+      {parts.map((p, i) => {
+        if (p.length > 4 && p.startsWith("**") && p.endsWith("**")) {
+          const inner = p.slice(2, -2);
+          const tn = TONE_TN[toneOf(inner)];
+          return (
+            <strong key={i} className={cx("rounded px-1 py-px font-extrabold", TXT[tn], SOFT[tn])}>
+              {inner}
+            </strong>
+          );
+        }
+        return <Auto key={i} text={p.replace(/\*\*/g, "")} />;
+      })}
+    </>
+  );
+}
+
+interface AiBlock {
+  kind: "p" | "bullet" | "sub" | "num";
+  text: string;
+  n?: number;
+}
+
+interface AiSect {
+  title: string | null;
+  blocks: AiBlock[];
+}
+
+function parseAi(text: string): AiSect[] {
+  const sects: AiSect[] = [];
+  let cur: AiSect | null = null;
+  const ensure = (): AiSect => {
+    if (!cur) {
+      cur = { title: null, blocks: [] };
+      sects.push(cur);
+    }
+    return cur;
+  };
+  text
+    .replace(/\r/g, "")
+    .split("\n")
+    .forEach((raw) => {
+      if (!raw.trim()) return;
+      const h = raw.match(/^\s*#{1,4}\s+(.*)$/);
+      if (h) {
+        cur = { title: h[1].replace(/\*\*/g, "").replace(/:\s*$/, "").trim(), blocks: [] };
+        sects.push(cur);
+        return;
+      }
+      const num = raw.match(/^\s*(?:[•\-*]\s+)?(\d+)[.)]\s+(.*)$/);
+      if (num) {
+        ensure().blocks.push({ kind: "num", text: num[2], n: Number(num[1]) });
+        return;
+      }
+      const b = raw.match(/^(\s*)[•\-*]\s+(.*)$/);
+      if (b) {
+        ensure().blocks.push({ kind: b[1].length >= 2 ? "sub" : "bullet", text: b[2] });
+        return;
+      }
+      ensure().blocks.push({ kind: "p", text: raw.trim() });
+    });
+  return sects;
+}
+
+type ThemeKey = "summary" | "data" | "risk" | "action" | "plain";
+const SECT_TN: Record<ThemeKey, Tn> = { summary: "in", data: "ok", risk: "ng", action: "wn", plain: "na" };
+
+function themeOf(title: string | null): ThemeKey {
+  const t = (title || "").toLowerCase();
+  if (/ringkas|eksekutif|summary|status|kesimpulan/.test(t)) return "summary";
+  if (/risiko|anomali|masalah|alert|bermasalah|peringatan/.test(t)) return "risk";
+  if (/rekomendasi|aksi|tindakan|saran|langkah/.test(t)) return "action";
+  if (/sorot|data|highlight|poin|produksi|key/.test(t)) return "data";
+  return "plain";
+}
+
+function SectIcon({ k }: { k: ThemeKey }) {
+  const common = { viewBox: "0 0 24 24", className: "h-3.5 w-3.5", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+  if (k === "summary")
+    return (
+      <svg {...common} aria-hidden="true">
+        <path d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h3" />
+      </svg>
+    );
+  if (k === "data")
+    return (
+      <svg {...common} aria-hidden="true">
+        <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
+      </svg>
+    );
+  if (k === "risk")
+    return (
+      <svg {...common} aria-hidden="true">
+        <path d="M12 3l10 18H2L12 3zM12 10v5M12 18h.01" />
+      </svg>
+    );
+  if (k === "action")
+    return (
+      <svg {...common} aria-hidden="true">
+        <path d="M5 12l5 5L20 7" />
+      </svg>
+    );
+  return (
+    <svg {...common} aria-hidden="true">
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
+function AiRich({ text }: { text: string }) {
+  const sects = parseAi(text);
+  return (
+    <div className="space-y-2.5">
+      {sects.map((s, si) => {
+        const key = themeOf(s.title);
+        const tn = SECT_TN[key];
+        return (
+          <section key={si} className={cx("rounded-lg border border-l-4 border-[color:var(--bd)] px-3 py-2.5", BAR[tn], SOFT[tn])}>
+            {s.title && (
+              <h4 className={cx("mb-1.5 flex items-center gap-1.5", T.labelBase, TXT[tn])}>
+                <SectIcon k={key} />
+                {s.title}
+              </h4>
+            )}
+            <div className="space-y-1.5 text-[11px] leading-relaxed text-[color:var(--tx-2)]">
+              {s.blocks.map((b, bi) => {
+                if (b.kind === "num") {
+                  return (
+                    <div key={bi} className="flex items-start gap-2.5">
+                      <span className={cx("mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-black text-white", DOT[tn])}>{b.n}</span>
+                      <span className="flex-1">
+                        <RichInline text={b.text} />
+                      </span>
+                    </div>
+                  );
+                }
+                if (b.kind === "sub") {
+                  return (
+                    <div key={bi} className="ml-5 flex gap-2 text-[10px]">
+                      <span className="shrink-0 text-[color:var(--tx-4)]">–</span>
+                      <span>
+                        <RichInline text={b.text} />
+                      </span>
+                    </div>
+                  );
+                }
+                if (b.kind === "bullet") {
+                  const lab = b.text.match(/^\*\*([^*]+?)\s*:\s*\*\*\s*(.*)$/) || b.text.match(/^\*\*([^*]+?)\*\*\s*:\s*(.*)$/);
+                  if (lab && lab[2]) {
+                    return (
+                      <div key={bi} className="flex flex-col sm:flex-row sm:gap-3">
+                        <span className={cx("shrink-0 pt-0.5 sm:w-32", T.labelBase, TXT[tn])}>{lab[1]}</span>
+                        <span className="flex-1">
+                          <RichInline text={lab[2]} />
+                        </span>
+                      </div>
+                    );
+                  }
+                  return (
+                    <div key={bi} className="flex gap-2">
+                      <span className={cx("mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full", DOT[tn])} />
+                      <span className="flex-1">
+                        <RichInline text={b.text} />
+                      </span>
+                    </div>
+                  );
+                }
+                return (
+                  <p key={bi}>
+                    <RichInline text={b.text} />
+                  </p>
+                );
+              })}
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+function LoadingSteps({ steps }: { steps: string[] }) {
+  const [i, setI] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setI((v) => Math.min(v + 1, steps.length - 1)), 1400);
+    return () => clearInterval(t);
+  }, [steps.length]);
+  return (
+    <div className="space-y-4 rounded-xl border border-[color:var(--pri-bd)] bg-[color:var(--surface)] p-4" aria-live="polite">
+      <div className="space-y-2">
+        {steps.map((s, idx) => (
+          <div key={s} className={cx("flex items-center gap-2 text-[11px] transition-opacity", idx <= i ? "opacity-100" : "opacity-30")}>
+            {idx < i ? (
+              <span className={cx("flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-black text-white", DOT.ok)}>✓</span>
+            ) : idx === i ? (
+              <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[color:var(--pri)] border-t-transparent" />
+            ) : (
+              <span className="h-3.5 w-3.5 rounded-full border border-[color:var(--bd-2)]" />
+            )}
+            <span className={idx === i ? "font-bold text-[color:var(--pri-tx)]" : "text-[color:var(--tx-3)]"}>{s}</span>
+          </div>
+        ))}
+      </div>
+      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[color:var(--pri-soft)]" role="progressbar" aria-label="Menyusun ringkasan">
+        <div className="h-full w-1/4 rounded-full bg-[color:var(--pri)]" style={{ animation: "ui-slide 1.4s ease-in-out infinite" }} />
+      </div>
+      {[92, 78, 86, 60].map((w, k) => (
+        <div key={k} className="h-2.5 animate-pulse rounded bg-[color:var(--surface-3)]" style={{ width: `${w}%` }} />
+      ))}
+    </div>
+  );
+}
+
+function AiModal({
+  ai,
+  title,
+  subtitle,
+  guideOn,
+  copied,
+  loadSteps,
+  onClose,
+  onCopy,
+  onRegenerate,
+}: {
+  ai: AiState;
+  title: string;
+  subtitle: string;
+  guideOn: boolean;
+  copied: boolean;
+  loadSteps: string[];
+  onClose: () => void;
+  onCopy: () => void;
+  onRegenerate: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const ltn = LEVEL_TN[ai.level];
+
+  return (
+    <div
+      className={cx("fixed inset-0 z-[70] flex justify-center bg-[color:var(--overlay)] p-4 backdrop-blur-sm", guideOn ? "items-start" : "items-center")}
+      onClick={onClose}
+      role="presentation"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ai-title"
+        onClick={(e) => e.stopPropagation()}
+        className={cx(
+          "ui-pop flex w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-[color:var(--bd-2)] bg-[color:var(--canvas)]",
+          guideOn ? "max-h-[calc(100vh-13rem)]" : "max-h-[calc(100vh-2rem)]"
+        )}
+      >
+        <div className="flex items-center gap-3 border-b border-[color:var(--bd)] bg-[color:var(--surface-2)] px-4 py-2.5">
+          <div className="ui-cta flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white shadow-md">
+            <SparkIcon className="h-4 w-4" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h3 id="ai-title" className="ui-glow truncate text-sm font-black tracking-tight text-[color:var(--tx)]">
+              {title}
+            </h3>
+            <p className={cx("truncate", T.meta)}>
+              {subtitle} · {ai.stamp}
+            </p>
+          </div>
+          <span className={cx("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-extrabold", BADGE[ltn])}>
+            <span className={cx("h-2 w-2 animate-pulse rounded-full", DOT[ltn])} />
+            {ai.level}
+          </span>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            title="Tutup (Esc)"
+            className={`flex h-7 w-7 items-center justify-center rounded-md border border-[color:var(--bd)] bg-[color:var(--surface)] text-[color:var(--tx-3)] hover:bg-[color:var(--surface-3)] ${FOCUS}`}
+          >
+            <CloseIcon />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 border-b border-[color:var(--bd)] bg-[color:var(--surface)] px-4 py-2.5 sm:grid-cols-5">
+          {ai.chips.map((c) => (
+            <div key={c.label} className="rounded-lg border border-[color:var(--bd)] bg-[color:var(--surface-2)] px-2.5 py-1.5">
+              <p className={T.micro}>{c.label}</p>
+              <p className={cx("text-sm font-black tabular-nums", TXT[TONE_TN[c.tone]])}>{c.value}</p>
+            </div>
+          ))}
+        </div>
+
+        <div data-guide="ai-body" className="custom-scrollbar min-h-[180px] flex-1 overflow-y-auto px-4 py-3">
+          {ai.loading ? (
+            <LoadingSteps steps={loadSteps} />
+          ) : (
+            <>
+              <AiRich text={ai.text} />
+              {ai.source && (
+                <p role="status" className={cx("mt-3 rounded-md border px-2.5 py-1.5 text-[10px] font-semibold", BADGE[ai.source === "ai" ? "ok" : "wn"])}>
+                  {ai.note}
+                </p>
+              )}
+            </>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between gap-2 border-t border-[color:var(--bd)] bg-[color:var(--surface-2)] px-4 py-2.5">
+          <p className={cx("hidden sm:block", T.hint)}>Ringkasan dibuat dari data dashboard saat ini · tekan Esc untuk menutup</p>
+          <div className="ml-auto flex items-center gap-2">
+            <button type="button" onClick={onCopy} disabled={ai.loading || !ai.text} className={btnGhost}>
+              {copied ? "Copied" : "Copy"}
+            </button>
+            <button type="button" onClick={onRegenerate} disabled={ai.loading} className={btnSoft}>
+              Regenerate
+            </button>
+            <button type="button" data-guide="ai-close" onClick={onClose} className={btnStrong}>
+              Close
             </button>
           </div>
-          
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse font-mono">
-              <thead>
-                <tr className="bg-slate-100 text-[10px] uppercase tracking-wider text-slate-500 border-b border-slate-200">
-                  <th className="p-4 font-semibold">ID Reject</th>
-                  <th className="p-4 font-semibold">Nama Produk</th>
-                  <th className="p-4 font-semibold">Jenis Defect</th>
-                  <th className="p-4 font-semibold">Line</th>
-                  <th className="p-4 font-semibold">Waktu</th>
-                </tr>
-              </thead>
-              <tbody className="text-xs text-slate-700 divide-y divide-slate-100">
-                {recentRejects.map((item, index) => (
-                  <tr key={index} className="hover:bg-slate-50 transition-colors">
-                    <td className="p-4 font-bold text-teal-700">{item.id}</td>
-                    <td className="p-4 font-semibold text-slate-800">{item.product}</td>
-                    <td className="p-4">
-                      <span className="bg-rose-50 text-rose-700 border border-rose-200 px-2 py-1 rounded text-[9px] font-bold uppercase tracking-wider">
-                        {item.defect}
-                      </span>
-                    </td>
-                    <td className="p-4">{item.line}</td>
-                    <td className="p-4 text-slate-500">{item.time}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
         </div>
-
-        {/* Right Column: Quality Trend Chart Placeholder */}
-        <div className="bg-white border border-slate-200 rounded shadow-sm p-5 flex flex-col">
-          <div className="flex justify-between items-center border-b border-slate-100 pb-2 mb-4">
-            <h2 className="text-xs font-bold text-teal-700 uppercase tracking-wider font-mono">Quality Trend</h2>
-            <select className="bg-white border border-slate-300 text-[10px] text-slate-700 rounded px-2 py-1 outline-none focus:border-teal-500 font-mono transition-colors shadow-sm">
-              <option>Minggu Ini</option>
-              <option>Bulan Ini</option>
-            </select>
-          </div>
-          
-          {/* Placeholder for Chart */}
-          <div className="flex-1 min-h-[250px] border border-dashed border-slate-300 rounded flex flex-col items-center justify-center text-slate-400 gap-3 bg-slate-50">
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-8 h-8 opacity-50 text-slate-400">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
-            </svg>
-            <span className="text-[11px] font-bold uppercase tracking-wider font-mono text-slate-500">Area Grafik (Chart)</span>
-            <span className="text-[10px] text-center px-4 font-mono text-slate-400">Gunakan library seperti Recharts atau Chart.js di sini</span>
-          </div>
-        </div>
-
       </div>
+    </div>
+  );
+}
+
+function GuideLayer({ step, loading, onBack, onNext, onSkip }: { step: number; loading: boolean; onBack: () => void; onNext: () => void; onSkip: () => void }) {
+  const cfg = GUIDE_STEPS[step];
+  const [rect, setRect] = useState<Rect | null>(null);
+  const [vp, setVp] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }));
+
+  useEffect(() => {
+    const measure = () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      setVp((p) => (p.w === w && p.h === h ? p : { w, h }));
+      const el = document.querySelector<HTMLElement>(`[data-guide="${cfg.target}"]`);
+      if (!el) {
+        setRect(null);
+        return;
+      }
+      const r = el.getBoundingClientRect();
+      setRect((p) => (p && p.top === r.top && p.left === r.left && p.width === r.width && p.height === r.height ? p : { top: r.top, left: r.left, width: r.width, height: r.height }));
+    };
+    measure();
+    const timer = window.setInterval(measure, 200);
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", measure, true);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", measure, true);
+    };
+  }, [cfg.target]);
+
+  const BW = 288;
+  const BH = 176;
+  const GAP = 16;
+  const PAD = 12;
+  let top = vp.h - BH - PAD;
+  let left = (vp.w - BW) / 2;
+  let arrowX = BW / 2;
+  let dir: "up" | "down" | "none" = "none";
+  if (rect) {
+    const below = rect.top + rect.height + GAP;
+    const above = rect.top - GAP - BH;
+    if (below + BH <= vp.h - PAD) {
+      top = below;
+      dir = "up";
+    } else if (above >= PAD) {
+      top = above;
+      dir = "down";
+    }
+    left = limit(rect.left + rect.width / 2 - BW / 2, PAD, Math.max(PAD, vp.w - BW - PAD));
+    arrowX = limit(rect.left + rect.width / 2 - left, 18, BW - 18);
+  }
+
+  const last = step === GUIDE_STEPS.length - 1;
+  const nextDisabled = step === 1 && loading;
+  const nextLabel = last ? "Selesai" : step === 1 && loading ? "Memuat…" : "Lanjut";
+  const box = rect ? { top: rect.top - 5, left: rect.left - 5, width: rect.width + 10, height: rect.height + 10, borderRadius: 12 } : null;
+
+  return (
+    <>
+      <div className="pointer-events-none fixed z-[88]" style={box ? { ...box, boxShadow: "0 0 0 9999px rgba(2,6,23,0.62)" } : { inset: 0, background: "rgba(2,6,23,0.62)" }} />
+      {box && <div className="pointer-events-none fixed z-[89] animate-pulse border-2 border-[color:var(--pri)]" style={{ ...box, boxShadow: "0 0 0 4px var(--pri-soft)" }} />}
+      <div
+        role="dialog"
+        aria-live="polite"
+        aria-label={`Panduan langkah ${step + 1}`}
+        className="ui-pop fixed z-[90] w-72 rounded-xl border border-[color:var(--pri-bd)] bg-[color:var(--surface-solid)] p-3 ring-1 ring-[color:var(--pri-soft)]"
+        style={{ top, left }}
+      >
+        {dir !== "none" && (
+          <span className="pointer-events-none absolute" style={{ left: arrowX - 6, top: dir === "up" ? -19 : undefined, bottom: dir === "down" ? -19 : undefined }}>
+            <span className="block animate-bounce text-[13px] leading-none text-[color:var(--pri)]">{dir === "up" ? "▲" : "▼"}</span>
+          </span>
+        )}
+        <div className="flex items-center justify-between gap-2">
+          <span className="rounded-full border border-[color:var(--pri-bd)] bg-[color:var(--pri-soft)] px-2 py-0.5 text-[9px] font-extrabold text-[color:var(--pri-tx)]">
+            Step {step + 1} / {GUIDE_STEPS.length}
+          </span>
+          <div className="flex items-center gap-1" aria-hidden="true">
+            {GUIDE_STEPS.map((g, i) => (
+              <span key={g.target} className={cx("h-1.5 rounded-full transition-all", i === step ? "w-4 bg-[color:var(--pri)]" : "w-1.5 bg-[color:var(--bd-2)]")} />
+            ))}
+          </div>
+        </div>
+        <h4 className="mt-2 text-xs font-extrabold text-[color:var(--tx)]">{cfg.title}</h4>
+        <p className="mt-1 text-[11px] leading-relaxed text-[color:var(--tx-2)]">{cfg.body}</p>
+        <div className="mt-3 flex items-center justify-between gap-2">
+          <button type="button" onClick={onSkip} className="text-[10px] font-bold text-[color:var(--tx-3)] hover:text-[color:var(--tx)] hover:underline">
+            Lewati panduan
+          </button>
+          <div className="flex items-center gap-1.5">
+            <button type="button" onClick={onBack} disabled={step !== 2} className={btnMicro}>
+              Kembali
+            </button>
+            <button type="button" onClick={onNext} disabled={nextDisabled} className={btnPrimarySm}>
+              {nextLabel}
+            </button>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+const n0 = (n: number) => Math.round(n).toLocaleString("en-US");
+
+interface Reject {
+  id: string;
+  product: string;
+  defect: string;
+  time: string;
+  line: string;
+}
+
+type TrendRange = "week" | "month";
+
+const RECENT_REJECTS: Reject[] = [
+  { id: "RJ-1042", product: "Casing Cover A1", defect: "Goresan Permukaan", time: "10:42", line: "Line 3" },
+  { id: "RJ-1043", product: "Mainboard Bracket", defect: "Dimensi Tidak Sesuai", time: "11:15", line: "Line 1" },
+  { id: "RJ-1044", product: "Power Button", defect: "Warna Pudar", time: "13:05", line: "Line 2" },
+  { id: "RJ-1045", product: "Cooling Fan Blade", defect: "Retak Halus", time: "14:20", line: "Line 4" },
+];
+
+const LINE_FILTERS = ["All", "Line 1", "Line 2", "Line 3", "Line 4"];
+
+const INSPECTED = 12450;
+const PASS_RATE = 98.2;
+const REJECT_RATE = 1.8;
+const PENDING = 45;
+const REJECT_UNITS = Math.round((INSPECTED * REJECT_RATE) / 100);
+const PASS_UNITS = INSPECTED - REJECT_UNITS;
+
+const TREND: Record<TrendRange, { labels: string[]; values: number[] }> = {
+  week: { labels: ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"], values: [97.4, 97.9, 98.1, 97.6, 98.4, 98.0, PASS_RATE] },
+  month: {
+    labels: Array.from({ length: 30 }, (_, i) => String(i + 1)),
+    values: Array.from({ length: 30 }, (_, i) => (i === 29 ? PASS_RATE : Math.round((97.6 + (((i * 37) % 13) / 13) * 0.9) * 10) / 10)),
+  },
+};
+
+const QUALITY_LEVEL: Level = REJECT_RATE > 3 ? "KRITIS" : REJECT_RATE > 1.5 || PENDING > 40 ? "WASPADA" : "NORMAL";
+
+const AI_CFG: AiConfig = {
+  model: "glm-5.3-flash",
+  title: "Quality Control Dashboard",
+  headings: ["Quality Control Dashboard", "Total Unit Diinspeksi", "Pass Rate", "Reject Rate", "Menunggu Inspeksi", "Recent Reject Samples", "Quality Trend"],
+  components: ["AI Summary", "Recent Reject Samples table", "Quality Trend chart", "Filter Line"],
+  loadSteps: ["Membaca data inspeksi dan reject…", "Menganalisis tren pass rate dan jenis defect…", "Menyusun key point dan rekomendasi…"],
+  prompt: makePrompt("kondisi kualitas produksi", ["Inspeksi", "Pass Rate", "Reject Rate", "Antrian Inspeksi", "Sampel Reject"], "sebut ID reject, produk, jenis defect, dan line"),
+};
+
+function buildQualityPayload(stamp: string): AiPayload {
+  const week = TREND.week.values;
+  const avgWeek = week.reduce((s, v) => s + v, 0) / week.length;
+  const content = [
+    `SNAPSHOT QUALITY CONTROL (${stamp})`,
+    `STATUS KESELURUHAN: ${QUALITY_LEVEL}`,
+    `TOTAL UNIT DIINSPEKSI HARI INI: ${n0(INSPECTED)} unit`,
+    `PASS RATE: ${PASS_RATE}% (naik 0.5%) | ${n0(PASS_UNITS)} unit lulus`,
+    `REJECT RATE: ${REJECT_RATE}% (turun 0.2%) | ${n0(REJECT_UNITS)} unit reject`,
+    `MENUNGGU INSPEKSI: ${PENDING} unit`,
+    `TREN PASS RATE MINGGU INI: ${TREND.week.labels.map((l, i) => `${l} ${week[i]}%`).join(", ")} | rata-rata ${avgWeek.toFixed(1)}%`,
+    "SAMPEL REJECT TERBARU:",
+    ...RECENT_REJECTS.map((r) => `- ${r.id} ${r.product} [${r.defect}] ${r.line} pukul ${r.time}`),
+  ]
+    .join("\n")
+    .slice(0, 3900);
+
+  const local = [
+    "## Ringkasan Eksekutif",
+    `Kualitas produksi **${QUALITY_LEVEL}**: pass rate **${PASS_RATE}%** dari **${n0(INSPECTED)} unit** diinspeksi, reject rate **${REJECT_RATE}%** (**${n0(REJECT_UNITS)} unit**) dan **${PENDING} unit** masih menunggu inspeksi.`,
+    "## Sorotan Data",
+    `• **Inspeksi:** **${n0(INSPECTED)} unit** diinspeksi hari ini`,
+    `• **Pass Rate:** **${PASS_RATE}%** atau naik **0.5%** dari periode sebelumnya`,
+    `• **Reject Rate:** **${REJECT_RATE}%** atau turun **0.2%**, total **${n0(REJECT_UNITS)} unit**`,
+    `• **Antrian Inspeksi:** **${PENDING} unit** menunggu pemeriksaan`,
+    `• **Sampel Reject:** **${RECENT_REJECTS.length}** sampel dari **${new Set(RECENT_REJECTS.map((r) => r.line)).size}** line berbeda`,
+    "## Risiko Prioritas",
+    ...RECENT_REJECTS.slice(0, 3).map((r) => `• **${r.id}** ${r.product}: ${r.defect} di ${r.line} pukul ${r.time}`),
+    "## Rekomendasi",
+    `1. Kurangi antrian **${PENDING} unit** pending agar reject tidak menumpuk`,
+    `2. Telusuri akar masalah **${RECENT_REJECTS[0].defect}** pada **${RECENT_REJECTS[0].product}** di **${RECENT_REJECTS[0].line}**`,
+    "3. Pertahankan tren pass rate naik dengan inspeksi sampling rutin di semua line",
+  ].join("\n");
+
+  return {
+    content,
+    local,
+    level: QUALITY_LEVEL,
+    chips: [
+      { label: "Diinspeksi", value: n0(INSPECTED), tone: "info" },
+      { label: "Pass Rate", value: `${PASS_RATE}%`, tone: "good" },
+      { label: "Reject Rate", value: `${REJECT_RATE}%`, tone: REJECT_RATE > 1.5 ? "warn" : "good" },
+      { label: "Reject Unit", value: n0(REJECT_UNITS), tone: "warn" },
+      { label: "Pending", value: String(PENDING), tone: PENDING > 40 ? "warn" : "good" },
+    ],
+  };
+}
+
+function TrendChart({ labels, values }: { labels: string[]; values: number[] }) {
+  const W = 320;
+  const H = 156;
+  const L = 30;
+  const R = 10;
+  const TP = 10;
+  const B = 22;
+  const min = Math.floor(Math.min(...values) - 0.3);
+  const max = Math.ceil(Math.max(...values) + 0.2);
+  const x = (i: number) => L + (i * (W - L - R)) / Math.max(1, values.length - 1);
+  const y = (v: number) => TP + ((max - v) * (H - TP - B)) / (max - min);
+  const line = values.map((v, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join(" ");
+  const area = `${line} L${x(values.length - 1).toFixed(1)} ${H - B} L${x(0).toFixed(1)} ${H - B} Z`;
+  const ticks = [min, (min + max) / 2, max];
+  const every = Math.ceil(values.length / 7);
+  const lastI = values.length - 1;
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label="Grafik tren pass rate">
+      {ticks.map((t) => (
+        <g key={t}>
+          <line x1={L} x2={W - R} y1={y(t)} y2={y(t)} style={{ stroke: "var(--bd)" }} strokeDasharray="3 3" />
+          <text x={L - 5} y={y(t) + 3} textAnchor="end" fontSize="8" fontWeight="700" style={{ fill: "var(--tx-4)" }}>
+            {t.toFixed(1)}
+          </text>
+        </g>
+      ))}
+      <path d={area} style={{ fill: "var(--pri)", opacity: 0.12 }} />
+      <path d={line} fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ stroke: "var(--pri)" }} />
+      {values.map((v, i) => (
+        <circle key={i} cx={x(i)} cy={y(v)} r={i === lastI ? 3.5 : 2} style={{ fill: i === lastI ? "var(--pri)" : "var(--surface-solid)", stroke: "var(--pri)" }} strokeWidth="1.5">
+          <title>{`${labels[i]}: ${v}%`}</title>
+        </circle>
+      ))}
+      {labels.map((l, i) =>
+        i % every === 0 || i === lastI ? (
+          <text key={i} x={x(i)} y={H - 7} textAnchor="middle" fontSize="8" fontWeight="700" style={{ fill: "var(--tx-4)" }}>
+            {l}
+          </text>
+        ) : null
+      )}
+    </svg>
+  );
+}
+
+export default function QualityDashboardPage() {
+  const { theme, toggle } = useTheme();
+  const guide = useGuide("quality-control");
+  const now = useClock();
+  const [range, setRange] = useState<TrendRange>("week");
+  const [line, setLine] = useState("All");
+  const [query, setQuery] = useState("");
+
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return RECENT_REJECTS.filter((r) => (line === "All" || r.line === line) && (q === "" || `${r.id} ${r.product} ${r.defect}`.toLowerCase().includes(q)));
+  }, [line, query]);
+
+  const trend = TREND[range];
+  const trendMin = Math.min(...trend.values);
+  const trendMax = Math.max(...trend.values);
+  const trendAvg = trend.values.reduce((s, v) => s + v, 0) / trend.values.length;
+
+  const ai = useAiSummary(AI_CFG, buildQualityPayload, { onStart: () => guide.move(0, 1), onClose: () => guide.complete(1) });
+
+  const guideNext = () => {
+    if (guide.step === 0) ai.generate();
+    else if (guide.step === 1) guide.goto(2);
+    else ai.close();
+  };
+
+  const levelTn = LEVEL_TN[QUALITY_LEVEL];
+  const passPct = (PASS_UNITS / INSPECTED) * 100;
+
+  return (
+    <div data-theme={theme} className="ui-root flex h-screen w-full flex-col overflow-hidden bg-[color:var(--canvas)] font-sans text-sm text-[color:var(--tx)] antialiased">
+      <style>{UI_CSS}</style>
+
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[color:var(--bd)] bg-[color:var(--surface)] px-4 py-2.5">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="ui-glow text-xl font-extrabold text-[color:var(--tx)]">Quality Control Dashboard</h1>
+            <span className={cx(T.pill, BADGE[levelTn])}>
+              <span className={cx("h-1.5 w-1.5 rounded-full", DOT[levelTn])} />
+              {QUALITY_LEVEL}
+            </span>
+          </div>
+          <p className={cx("mt-0.5", T.meta)}>Pantau metrik kualitas produksi, tingkat kelulusan, dan sampel reject secara real-time.</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="mr-1 hidden text-right md:block">
+            <p className="text-sm font-extrabold leading-none tabular-nums text-[color:var(--tx)]">{now ? now.toLocaleTimeString("en-GB") : "--:--:--"}</p>
+            <p className={cx("mt-1", T.hint)}>Shift hari ini</p>
+          </div>
+          <span className="hidden h-5 w-px bg-[color:var(--bd-2)] lg:block" />
+          <HeaderActions theme={theme} onTheme={toggle} onGuide={guide.restart} onAi={ai.generate} />
+        </div>
+      </header>
+
+      <main className="custom-scrollbar min-h-0 flex-1 space-y-3 overflow-auto p-4">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <Tile label="Total Unit Diinspeksi" value={n0(INSPECTED)} tn="in" hint="Hari ini" />
+          <Tile label="Pass Rate" value={`${PASS_RATE}%`} tn="ok" delta={{ text: "↑ 0.5%", tn: "ok" }} hint="Tingkat kelulusan" />
+          <Tile label="Reject Rate" value={`${REJECT_RATE}%`} tn="wn" delta={{ text: "↓ 0.2%", tn: "ok" }} hint={`${n0(REJECT_UNITS)} unit ditolak`} />
+          <Tile label="Menunggu Inspeksi" value={String(PENDING)} tn="wn" hint="Pending di antrian" />
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+          <section className={cx("flex flex-col overflow-hidden lg:col-span-2", T.card)}>
+            <div className={T.cardHead}>
+              <div className="min-w-0">
+                <h3 className={T.cardTitle}>Recent Reject Samples</h3>
+                <p className={T.hint}>
+                  {rows.length} dari {RECENT_REJECTS.length} sampel
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <div className="relative">
+                  <svg viewBox="0 0 24 24" className="pointer-events-none absolute left-2 top-1.5 h-4 w-4 text-[color:var(--tx-4)]" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="M21 21l-4.3-4.3" />
+                  </svg>
+                  <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Cari ID, produk, defect" aria-label="Cari sampel reject" className={cx(inputCls, "w-44 pl-7")} />
+                </div>
+                <div className={cx(segWrap, "max-w-full overflow-x-auto")} role="group" aria-label="Filter line">
+                  {LINE_FILTERS.map((l) => (
+                    <button key={l} type="button" aria-pressed={line === l} onClick={() => setLine(l)} className={cx(segBtn(line === l), "px-2.5")}>
+                      {l}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="custom-scrollbar overflow-x-auto bg-[color:var(--surface-2)]">
+              <table className="w-full min-w-[560px] border-separate border-spacing-0 text-left text-[11px] text-[color:var(--tx-2)]">
+                <thead className="sticky top-0 z-10 bg-[color:var(--surface-2)] text-[color:var(--tx)]">
+                  <tr>
+                    <th className={T.th}>ID Reject</th>
+                    <th className={T.th}>Nama Produk</th>
+                    <th className={T.th}>Jenis Defect</th>
+                    <th className={T.th}>Line</th>
+                    <th className={T.th}>Waktu</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className={T.empty}>
+                        Tidak ada data yang cocok dengan filter.
+                      </td>
+                    </tr>
+                  ) : (
+                    rows.map((r) => (
+                      <tr key={r.id} className="bg-[color:var(--surface)] transition-colors even:bg-[color:var(--surface-2)] hover:bg-[color:var(--pri-soft)] [&>td]:border-b [&>td]:border-[color:var(--dv)]">
+                        <td className={cx(T.td, "font-extrabold text-[color:var(--pri-tx)]")}>{r.id}</td>
+                        <td className={cx(T.td, "font-extrabold text-[color:var(--tx)]")}>{r.product}</td>
+                        <td className={T.td}>
+                          <span className={cx(T.pill, BADGE.ng)}>
+                            <span className={cx("h-1.5 w-1.5 rounded-full", DOT.ng)} />
+                            {r.defect}
+                          </span>
+                        </td>
+                        <td className={T.td}>
+                          <span className="rounded bg-[color:var(--surface-3)] px-1.5 py-0.5 text-[9px] font-bold text-[color:var(--tx-2)]">{r.line}</span>
+                        </td>
+                        <td className={cx(T.td, "tabular-nums text-[color:var(--tx-3)]")}>{r.time}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex items-center justify-between gap-2 border-t border-[color:var(--bd)] bg-[color:var(--surface-2)] px-3 py-2">
+              <span className={T.hint}>Sampel reject terbaru hari ini</span>
+              <div className="flex items-center gap-1.5">
+                <button type="button" disabled className={btnMicro}>
+                  ‹ Prev
+                </button>
+                <span className="text-[10px] font-bold text-[color:var(--tx-3)]">Page 1 / 1</span>
+                <button type="button" disabled className={btnMicro}>
+                  Next ›
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <div className="space-y-3">
+            <section className={T.card}>
+              <div className={T.cardHead}>
+                <h3 className={T.cardTitle}>Quality Trend</h3>
+                <div className={segWrap} role="group" aria-label="Rentang tren">
+                  <button type="button" aria-pressed={range === "week"} onClick={() => setRange("week")} className={cx(segBtn(range === "week"), "px-2.5")}>
+                    Minggu Ini
+                  </button>
+                  <button type="button" aria-pressed={range === "month"} onClick={() => setRange("month")} className={cx(segBtn(range === "month"), "px-2.5")}>
+                    Bulan Ini
+                  </button>
+                </div>
+              </div>
+              <div className="p-3">
+                <p className={cx("mb-1", T.label)}>Pass rate (%)</p>
+                <TrendChart labels={trend.labels} values={trend.values} />
+                <div className="mt-2 grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      ["Min", trendMin, "wn"],
+                      ["Avg", trendAvg, "in"],
+                      ["Max", trendMax, "ok"],
+                    ] as [string, number, Tn][]
+                  ).map(([label, v, tn]) => (
+                    <div key={label} className={T.inner}>
+                      <p className={T.micro}>{label}</p>
+                      <p className={cx("text-xs font-black tabular-nums", TXT[tn])}>{v.toFixed(1)}%</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </section>
+
+            <section className={T.card}>
+              <div className={T.cardHead}>
+                <h3 className={T.cardTitle}>Pass vs Reject</h3>
+                <span className={T.hint}>{n0(INSPECTED)} unit</span>
+              </div>
+              <div className="space-y-2 p-3">
+                <div className="flex h-2.5 overflow-hidden rounded-full bg-[color:var(--surface-3)]" role="img" aria-label={`Pass ${PASS_RATE}% reject ${REJECT_RATE}%`}>
+                  <div className={DOT.ok} style={{ width: `${passPct}%` }} title={`Pass ${n0(PASS_UNITS)} unit`} />
+                  <div className={DOT.ng} style={{ width: `${100 - passPct}%` }} title={`Reject ${n0(REJECT_UNITS)} unit`} />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className={T.inner}>
+                    <p className={cx("flex items-center gap-1.5", T.micro)}>
+                      <span className={cx("h-1.5 w-1.5 rounded-full", DOT.ok)} />
+                      Pass
+                    </p>
+                    <p className={cx("text-xs font-black tabular-nums", TXT.ok)}>{n0(PASS_UNITS)} unit</p>
+                  </div>
+                  <div className={T.inner}>
+                    <p className={cx("flex items-center gap-1.5", T.micro)}>
+                      <span className={cx("h-1.5 w-1.5 rounded-full", DOT.ng)} />
+                      Reject
+                    </p>
+                    <p className={cx("text-xs font-black tabular-nums", TXT.ng)}>{n0(REJECT_UNITS)} unit</p>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </main>
+
+      {ai.state.open && (
+        <AiModal
+          ai={ai.state}
+          title="AI Quality Summary"
+          subtitle="Snapshot data inspeksi"
+          guideOn={guide.step >= 1}
+          copied={ai.copied}
+          loadSteps={AI_CFG.loadSteps}
+          onClose={ai.close}
+          onCopy={ai.copy}
+          onRegenerate={ai.generate}
+        />
+      )}
+      {guide.step >= 0 && <GuideLayer step={guide.step} loading={ai.state.loading} onBack={() => guide.goto(1)} onNext={guideNext} onSkip={guide.finish} />}
     </div>
   );
 }

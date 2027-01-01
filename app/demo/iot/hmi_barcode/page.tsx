@@ -3,21 +3,19 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback, memo, useId } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   ResponsiveContainer, ComposedChart, BarChart, LineChart, Bar, Line, XAxis, YAxis,
   CartesianGrid, Tooltip, Legend, ReferenceLine,
 } from 'recharts';
 
-// Daftar Slot Mesin Laser
 const SLOTS = ['Laser 01', 'Laser 02', 'Laser 03', 'Laser 04', 'Laser 05', 'Laser 06'];
 const TICK_MS = 1000;
-const HISTORY_DAYS = 90;   // cakupan "Semua tanggal"
-const TARGET_OEE = 0.75;   // target output = (3600 / ideal cycle) x TARGET_OEE per jam
+const HISTORY_DAYS = 90;
+const TARGET_OEE = 0.75;
 
-/* ------------------------------------------------------------------ */
-/* Cycle time: batas sama dengan dashboard referensi                   */
-/* <10s Normal, 10-60s Slow, >60s Downtime                             */
-/* ------------------------------------------------------------------ */
 type Speed = 'Normal' | 'Slow' | 'Downtime';
 const classify = (ct: number): Speed => (ct > 60 ? 'Downtime' : ct >= 10 ? 'Slow' : 'Normal');
 const SPEED_COLOR: Record<Speed, string> = { Normal: '#0d9488', Slow: '#d97706', Downtime: '#e11d48' };
@@ -33,13 +31,6 @@ const formatDuration = (totalSeconds: number) => {
   return parts.join(' ');
 };
 
-/* ------------------------------------------------------------------ */
-/* SIMULASI SERVER                                                     */
-/* Menggantikan /api/history_barcode, /api/good_barcode, /api/bad_barcode. */
-/* - 2 jam terakhir + live: simulasi per part (ada cycle time tiap part)  */
-/* - sebelum itu: ringkasan per jam (seed tetap, jadi angkanya konsisten) */
-/* ------------------------------------------------------------------ */
-// Urutan sama dengan SLOTS. ideal = cycle time ideal (detik)
 const PROFILE = [
   { ideal: 5.5, badRate: 0.06, slowRate: 0.025, downRate: 0.0015 },
   { ideal: 6.5, badRate: 0.12, slowRate: 0.035, downRate: 0.002 },
@@ -60,7 +51,7 @@ type Row = {
 type Bucket = {
   total: number; good: number; bad: number; slow: number; down: number;
   downSec: number; runSec: number; idealSec: number;
-  defects: number[]; stops: number[]; // stops = detik per penyebab
+  defects: number[]; stops: number[];
 };
 
 const emptyBucket = (): Bucket => ({
@@ -118,7 +109,7 @@ function createFakeServer() {
   let lines: { rnd: () => number; last: number; next: number; lastCt: number; manual: boolean }[] = [];
   let seq = 0;
   let detailStart = 0;
-  let clearedAt = 0; // > 0 setelah Reset Data: histori dibuang
+  let clearedAt = 0;
   let paused = false;
 
   const sample = (i: number, rnd: () => number) => {
@@ -167,7 +158,6 @@ function createFakeServer() {
     if (history.length > 40000) history = history.slice(-30000);
   };
 
-  // Ringkasan satu jam di masa lalu (dibuat saat dibutuhkan)
   const generated = (i: number, date: string, hour: number) => {
     const key = `${i}|${date}|${hour}`;
     let b = hourCache.get(key);
@@ -230,7 +220,6 @@ function createFakeServer() {
     },
     tick: () => advance(Date.now()),
     setPaused(value: boolean) {
-      // saat dilanjutkan, part berikutnya mencatat lama jeda sebagai cycle time
       if (paused && !value) lines.forEach((l, i) => { l.next = Date.now() + sample(i, l.rnd) * 1000; l.manual = true; });
       paused = value;
     },
@@ -242,7 +231,6 @@ function createFakeServer() {
       clearedAt = now;
       lines.forEach((l, i) => { l.last = now; l.next = now + sample(i, l.rnd) * 1000; l.lastCt = 0; l.manual = false; });
     },
-    // jam yang sudah berjalan (0..1) pada satu slot jam, untuk menghitung target
     elapsedHours(date: string, h: number, now: number) {
       const start = hourStartMs(date, h);
       return Math.max(0, Math.min(start + 3600000, now) - Math.max(start, clearedAt)) / 3600000;
@@ -256,9 +244,6 @@ function createFakeServer() {
 type Server = ReturnType<typeof createFakeServer>;
 const targetPerHour = (i: number) => (3600 / PROFILE[i].ideal) * TARGET_OEE;
 
-/* ------------------------------------------------------------------ */
-/* CSS animasi (hanya transform/opacity/dashoffset -> ringan)          */
-/* ------------------------------------------------------------------ */
 const CSS = `
 .mv { animation: mv 1.6s linear infinite; }
 @keyframes mv { to { transform: translateX(80px); } }
@@ -280,36 +265,46 @@ const CSS = `
 .board[data-online="false"] svg * { animation-play-state: paused !important; }
 .board[data-online="false"] svg { filter: grayscale(.9); }
 @media (prefers-reduced-motion: reduce) { .board svg * { animation: none !important; } }
-.lm[data-theme=dark] { color-scheme: dark; background-color: #0b1020; color: #e2e8f0; }
-.lm[data-theme=dark] .bg-white { background-color: #151d2e; }
-.lm[data-theme=dark] .bg-slate-50, .lm[data-theme=dark] .bg-slate-100 { background-color: #111827; }
-.lm[data-theme=dark] .bg-slate-200 { background-color: #273246; }
-.lm[data-theme=dark] .text-slate-800, .lm[data-theme=dark] .text-slate-700 { color: #e2e8f0; }
-.lm[data-theme=dark] .text-slate-600, .lm[data-theme=dark] .text-slate-500, .lm[data-theme=dark] .text-slate-400 { color: #94a3b8; }
-.lm[data-theme=dark] .border-slate-200, .lm[data-theme=dark] .border-slate-300 { border-color: #2b3750; }
-.lm[data-theme=dark] .bg-indigo-50, .lm[data-theme=dark] .bg-indigo-100, .lm[data-theme=dark] .hover\\:bg-indigo-50:hover, .lm[data-theme=dark] .hover\\:bg-indigo-100:hover { background-color: #232a55; }
-.lm[data-theme=dark] .text-indigo-700, .lm[data-theme=dark] .text-indigo-600 { color: #a5b4fc; }
-.lm[data-theme=dark] .border-indigo-200, .lm[data-theme=dark] .border-indigo-300 { border-color: #3f478a; }
-.lm[data-theme=dark] .bg-emerald-50, .lm[data-theme=dark] .bg-emerald-100, .lm[data-theme=dark] .hover\\:bg-emerald-50:hover, .lm[data-theme=dark] .hover\\:bg-emerald-100:hover { background-color: #0f3326; }
+.lm[data-theme=light] { background-color: #f8fafc; }
+.lm[data-theme=dark] { color-scheme: dark; background-color: #030712; color: #e0f7ff; background-image: radial-gradient(900px 500px at 10% -10%, rgba(34,211,238,.16), transparent 60%), radial-gradient(800px 500px at 100% 0%, rgba(168,85,247,.14), transparent 60%), linear-gradient(rgba(34,211,238,.045) 1px, transparent 1px), linear-gradient(90deg, rgba(34,211,238,.045) 1px, transparent 1px); background-size: auto, auto, 40px 40px, 40px 40px; background-attachment: fixed; }
+.lm[data-theme=dark] .bg-white { background-color: rgba(7,17,31,.88); }
+.lm[data-theme=dark] .bg-slate-50, .lm[data-theme=dark] .bg-slate-100 { background-color: rgba(4,11,22,.92); }
+.lm[data-theme=dark] .bg-slate-200 { background-color: #0f2236; }
+.lm[data-theme=dark] .text-slate-800, .lm[data-theme=dark] .text-slate-700 { color: #e0f7ff; }
+.lm[data-theme=dark] .text-slate-600, .lm[data-theme=dark] .text-slate-500, .lm[data-theme=dark] .text-slate-400 { color: #8fb3c7; }
+.lm[data-theme=dark] .border-slate-200, .lm[data-theme=dark] .border-slate-300 { border-color: rgba(34,211,238,.2); }
+.lm[data-theme=dark] .shadow-sm { box-shadow: 0 0 0 1px rgba(34,211,238,.05), 0 12px 36px -16px rgba(34,211,238,.42); }
+.lm[data-theme=dark] h1 { text-shadow: 0 0 16px rgba(34,211,238,.7); }
+.lm[data-theme=dark] h2, .lm[data-theme=dark] h3 { letter-spacing: .06em; }
+.lm[data-theme=dark] .bg-teal-600 { background-color: rgba(34,211,238,.18); color: #cffafe; box-shadow: inset 0 0 0 1px rgba(34,211,238,.65), 0 0 16px rgba(34,211,238,.4); }
+.lm[data-theme=dark] .bg-teal-50, .lm[data-theme=dark] .bg-teal-100, .lm[data-theme=dark] .hover\\:bg-teal-50:hover, .lm[data-theme=dark] .hover\\:bg-teal-100:hover { background-color: rgba(34,211,238,.1); }
+.lm[data-theme=dark] .text-teal-700, .lm[data-theme=dark] .text-teal-600, .lm[data-theme=dark] .hover\\:text-teal-800:hover { color: #67e8f9; }
+.lm[data-theme=dark] .border-teal-200, .lm[data-theme=dark] .border-teal-300 { border-color: rgba(34,211,238,.4); }
+.lm[data-theme=dark] .bg-emerald-50, .lm[data-theme=dark] .bg-emerald-100, .lm[data-theme=dark] .hover\\:bg-emerald-50:hover, .lm[data-theme=dark] .hover\\:bg-emerald-100:hover { background-color: rgba(52,211,153,.12); }
 .lm[data-theme=dark] .text-emerald-700, .lm[data-theme=dark] .text-emerald-600 { color: #6ee7b7; }
-.lm[data-theme=dark] .border-emerald-200, .lm[data-theme=dark] .border-emerald-300 { border-color: #1f6b4d; }
-.lm[data-theme=dark] .bg-rose-50, .lm[data-theme=dark] .bg-rose-100, .lm[data-theme=dark] .hover\\:bg-rose-50:hover, .lm[data-theme=dark] .hover\\:bg-rose-100:hover { background-color: #3b1620; }
+.lm[data-theme=dark] .border-emerald-200, .lm[data-theme=dark] .border-emerald-300 { border-color: rgba(52,211,153,.4); }
+.lm[data-theme=dark] .bg-emerald-600 { background-color: rgba(16,185,129,.22); color: #a7f3d0; box-shadow: inset 0 0 0 1px rgba(52,211,153,.6), 0 0 16px rgba(52,211,153,.35); }
+.lm[data-theme=dark] .bg-rose-50, .lm[data-theme=dark] .bg-rose-100, .lm[data-theme=dark] .hover\\:bg-rose-50:hover, .lm[data-theme=dark] .hover\\:bg-rose-100:hover { background-color: rgba(244,63,94,.12); }
 .lm[data-theme=dark] .text-rose-700, .lm[data-theme=dark] .text-rose-600 { color: #fda4af; }
-.lm[data-theme=dark] .border-rose-200, .lm[data-theme=dark] .border-rose-300 { border-color: #7f2a3c; }
-.lm[data-theme=dark] .bg-amber-50, .lm[data-theme=dark] .bg-amber-100, .lm[data-theme=dark] .hover\\:bg-amber-50:hover, .lm[data-theme=dark] .hover\\:bg-amber-100:hover { background-color: #33270d; }
-.lm[data-theme=dark] .text-amber-700, .lm[data-theme=dark] .text-amber-600 { color: #fcd34d; }
-.lm[data-theme=dark] .border-amber-200, .lm[data-theme=dark] .border-amber-300 { border-color: #6b5316; }
-.lm[data-theme=dark] svg [fill="#f1f5f9"] { fill: #111827; }
-.lm[data-theme=dark] svg [fill="#e2e8f0"] { fill: #273246; }
-.lm[data-theme=dark] svg [fill="#cbd5e1"] { fill: #3b475c; }
-.lm[data-theme=dark] svg text[fill="#334155"] { fill: #e2e8f0; }
-.lm[data-theme=dark] svg text[fill="#475569"] { fill: #cbd5e1; }
-.lm[data-theme=dark] svg [fill="#f0fdf4"] { fill: #0f2a1c; }
-.lm[data-theme=dark] svg [fill="#fef2f2"] { fill: #2d1518; }
-.lm[data-theme=dark] svg [fill="#bbf7d0"] { fill: #14532d; }
-.lm[data-theme=dark] svg [fill="#fecaca"] { fill: #7f1d1d; }
-.lm[data-theme=dark] svg [fill="#fde68a"] { fill: #78350f; }
-.lm[data-theme=dark] svg [stroke="#bbf7d0"] { stroke: #166534; }
+.lm[data-theme=dark] .border-rose-200, .lm[data-theme=dark] .border-rose-300 { border-color: rgba(244,63,94,.45); }
+.lm[data-theme=dark] .bg-amber-50, .lm[data-theme=dark] .bg-amber-100, .lm[data-theme=dark] .hover\\:bg-amber-50:hover, .lm[data-theme=dark] .hover\\:bg-amber-100:hover { background-color: rgba(168,85,247,.12); }
+.lm[data-theme=dark] .text-amber-700, .lm[data-theme=dark] .text-amber-600 { color: #d8b4fe; }
+.lm[data-theme=dark] .border-amber-200, .lm[data-theme=dark] .border-amber-300 { border-color: rgba(168,85,247,.45); }
+.lm[data-theme=dark] select, .lm[data-theme=dark] input { background-color: #050c18; color: #cffafe; border-color: rgba(34,211,238,.3); }
+.lm[data-theme=dark] svg [fill="#f1f5f9"] { fill: #050c18; }
+.lm[data-theme=dark] svg [fill="#e2e8f0"] { fill: #0f2236; }
+.lm[data-theme=dark] svg [fill="#cbd5e1"] { fill: #18324c; }
+.lm[data-theme=dark] svg [fill="#94a3b8"] { fill: #1d6f8c; }
+.lm[data-theme=dark] svg [stroke="#94a3b8"] { stroke: #1d6f8c; }
+.lm[data-theme=dark] svg [stroke="#0d9488"] { stroke: #22d3ee; }
+.lm[data-theme=dark] svg text[fill="#334155"] { fill: #e0f7ff; }
+.lm[data-theme=dark] svg text[fill="#475569"] { fill: #67e8f9; }
+.lm[data-theme=dark] svg [fill="#f0fdf4"] { fill: #04241a; }
+.lm[data-theme=dark] svg [fill="#fef2f2"] { fill: #2a0b14; }
+.lm[data-theme=dark] svg [fill="#bbf7d0"] { fill: #0b5236; }
+.lm[data-theme=dark] svg [fill="#fecaca"] { fill: #6b1426; }
+.lm[data-theme=dark] svg [fill="#fde68a"] { fill: #4a2a0a; }
+.lm[data-theme=dark] svg [stroke="#bbf7d0"] { stroke: #116149; }
 .lm[data-theme=dark] svg [stroke="#fecaca"] { stroke: #7f1d1d; }
 `;
 
@@ -328,11 +323,6 @@ const pad2 = (n: number) => String(n).padStart(2, '0');
 const stamp = (d: Date) =>
   `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}_${pad2(d.getHours())}${pad2(d.getMinutes())}${pad2(d.getSeconds())}`;
 
-/* ------------------------------------------------------------------ */
-/* Komponen SVG industrial                                             */
-/* ------------------------------------------------------------------ */
-
-// Panel counter LED ala HMI/PLC
 function CounterPanel({ x, y, label, color, digit, value }: { x: number; y: number; label: string; color: string; digit: string; value: number }) {
   const text = fmt(value);
   const size = Math.min(26, 116 / (text.length * 0.62));
@@ -347,7 +337,6 @@ function CounterPanel({ x, y, label, color, digit, value }: { x: number; y: numb
   );
 }
 
-// Benda kerja (part) di conveyor; y relatif terhadap permukaan belt (y=150)
 function Part({ x, tone, marked }: { x: number; tone: string; marked: boolean }) {
   return (
     <g transform={`translate(${x},0)`}>
@@ -371,7 +360,6 @@ const LineFlow = memo(function LineFlow({
   const uid = useId().replace(/:/g, '');
   const id = (n: string) => `${n}${uid}`;
 
-  // Flash saat ada barang BAD baru (bukan permanen) -> diverter aktif, lampu tower merah berkedip
   const prevBad = useRef(bad);
   const [flash, setFlash] = useState(false);
   useEffect(() => {
@@ -413,25 +401,20 @@ const LineFlow = memo(function LineFlow({
         <rect width="960" height="345" fill="#f1f5f9" />
         <rect y="335" width="960" height="10" fill="#e2e8f0" />
 
-        {/* Kaki conveyor */}
         {[70, 250, 480, 700].map((x) => <line key={x} x1={x} y1="170" x2={x} y2="250" stroke="#94a3b8" strokeWidth="6" />)}
         {[680, 760].map((x) => <line key={x} x1={x} y1="314" x2={x} y2="335" stroke="#94a3b8" strokeWidth="6" />)}
 
-        {/* Chute reject */}
         <polygon points="588,166 612,166 668,300 646,300" fill="#cbd5e1" stroke="#64748b" strokeWidth="2" />
 
-        {/* Conveyor utama */}
         <rect x="20" y="146" width="760" height="4" fill="#94a3b8" />
         <rect x="20" y="150" width="760" height="16" rx="8" fill="#334155" />
         <line x1="30" x2="770" y1="158" y2="158" stroke="#64748b" strokeWidth="2" strokeDasharray="6 10" className="belt" />
         <rect x="20" y="166" width="760" height="4" fill="#94a3b8" />
         {[28, 772].map((x) => <circle key={x} cx={x} cy="158" r="11" fill="#64748b" stroke="#334155" strokeWidth="2" />)}
 
-        {/* Benda kerja: sebelum laser (polos) & sesudah laser (bermarking) */}
         <g clipPath={`url(#${id('ca')})`}><g className="mv">{partXs(20, 350).map((x) => <Part key={x} x={x} tone={`url(#${id('m')})`} marked={false} />)}</g></g>
         <g clipPath={`url(#${id('cb')})`}><g className="mv">{partXs(470, 780).map((x) => <Part key={x} x={x} tone={`url(#${id('m')})`} marked />)}</g></g>
 
-        {/* Reject conveyor */}
         <rect x="640" y="296" width="140" height="4" fill="#fca5a5" />
         <rect x="640" y="300" width="140" height="14" rx="7" fill="#334155" />
         <line x1="650" x2="770" y1="307" y2="307" stroke="#64748b" strokeWidth="2" strokeDasharray="6 10" className="belt" />
@@ -439,7 +422,6 @@ const LineFlow = memo(function LineFlow({
           <g transform="translate(0,150)"><g className="mv">{partXs(650, 780).map((x) => <Part key={x} x={x} tone={`url(#${id('r')})`} marked />)}</g></g>
         </g>
 
-        {/* Gantry barcode scanner */}
         <rect x="108" y="84" width="8" height="66" fill="#64748b" />
         <rect x="164" y="84" width="8" height="66" fill="#64748b" />
         <rect x="104" y="76" width="72" height="12" rx="2" fill="#475569" />
@@ -448,7 +430,6 @@ const LineFlow = memo(function LineFlow({
         <circle cx="140" cy="106" r="4" fill="#ef4444" className="beam" />
         <line x1="124" x2="156" y1="142" y2="142" stroke="#ef4444" strokeWidth="2" className="beam" />
 
-        {/* Server / PLC cabinet */}
         <rect x="215" y="14" width="90" height="84" rx="3" fill="#e2e8f0" stroke="#64748b" strokeWidth="3" />
         <text x="260" y="27" textAnchor="middle" fontSize="9" fontWeight="800" fill="#334155" letterSpacing=".06em">SERVER / PLC</text>
         {[0, 1, 2].map((i) => (
@@ -459,12 +440,10 @@ const LineFlow = memo(function LineFlow({
           </g>
         ))}
 
-        {/* Jalur sinyal (kontrol) */}
-        <path d="M140 76 V56 H215" fill="none" stroke="#6366f1" strokeWidth="1.6" className="sig" />
-        <path d="M305 56 H410 V50" fill="none" stroke="#6366f1" strokeWidth="1.6" className="sig" />
-        <path d="M305 40 H540 V56" fill="none" stroke="#6366f1" strokeWidth="1.6" className="sig" />
+        <path d="M140 76 V56 H215" fill="none" stroke="#0d9488" strokeWidth="1.6" className="sig" />
+        <path d="M305 56 H410 V50" fill="none" stroke="#0d9488" strokeWidth="1.6" className="sig" />
+        <path d="M305 40 H540 V56" fill="none" stroke="#0d9488" strokeWidth="1.6" className="sig" />
 
-        {/* Laser marking enclosure */}
         <rect x="350" y="50" width="120" height="100" rx="4" fill="#e2e8f0" stroke="#64748b" strokeWidth="3" />
         <rect x="350" y="50" width="120" height="9" fill={`url(#${id('hz')})`} />
         <rect x="360" y="66" width="100" height="52" rx="3" fill="#bae6fd" opacity=".5" stroke="#475569" strokeWidth="1.5" />
@@ -477,7 +456,6 @@ const LineFlow = memo(function LineFlow({
         <circle cx="462" cy="58" r="0" />
         <circle cx="365" cy="76" r="4" fill="#22c55e" className="led" />
 
-        {/* Diverter + tower light */}
         <g transform="translate(596,148)">
           <g className="arm" style={{ transform: `rotate(${flash ? 40 : 0}deg)` }}>
             <rect y="-3" width="42" height="6" rx="2" fill="#facc15" stroke="#1e293b" strokeWidth="1.2" />
@@ -491,7 +469,6 @@ const LineFlow = memo(function LineFlow({
         {lamp(!online || speed === 'Slow', '#f59e0b', '#fde68a', 76)}
         {lamp(online && !flash && speed === 'Normal', '#22c55e', '#bbf7d0', 92)}
 
-        {/* Bin OK & Reject + counter */}
         <rect x="800" y="110" width="140" height="64" fill="#f0fdf4" stroke="#16a34a" strokeWidth="3" />
         <rect x="800" y="110" width="140" height="8" fill={`url(#${id('hz')})`} />
         <path d="M812 126v42M830 126v42M848 126v42M866 126v42M884 126v42M902 126v42M920 126v42" stroke="#bbf7d0" strokeWidth="2" />
@@ -502,7 +479,6 @@ const LineFlow = memo(function LineFlow({
         <CounterPanel x={800} y={192} label="REJECT" color="#dc2626" digit="#f87171" value={bad} />
         <CounterPanel x={40} y={262} label="TOTAL SCAN" color="#475569" digit="#fbbf24" value={total} />
 
-        {/* Label stasiun */}
         {([['1 · BARCODE SCAN', 140], ['2 · LASER MARKING', 410], ['3 · SORTING', 600]] as const).map(([t, x]) => (
           <text key={t} x={x} y="196" textAnchor="middle" fontSize="11" fontWeight="800" fill="#475569" letterSpacing=".05em">{t}</text>
         ))}
@@ -513,16 +489,13 @@ const LineFlow = memo(function LineFlow({
   );
 });
 
-/* ------------------------------------------------------------------ */
-/* Komponen kecil UI                                                   */
-/* ------------------------------------------------------------------ */
 function Chips({ total, good, bad }: { total: number; good: number; bad: number }) {
   return (
     <div className="flex flex-wrap gap-2 text-[10px] sm:text-xs font-bold">
       <span className="bg-slate-200 text-slate-700 px-2 py-0.5 rounded">Total: {fmt(total)}</span>
       <span className="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded">Good: {fmt(good)}</span>
       <span className="bg-rose-100 text-rose-700 px-2 py-0.5 rounded">Bad: {fmt(bad)}</span>
-      <span className="bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded">Yield: {total ? pct(good, total).toFixed(1) + '%' : '-'}</span>
+      <span className="bg-teal-100 text-teal-700 px-2 py-0.5 rounded">Yield: {total ? pct(good, total).toFixed(1) + '%' : '-'}</span>
     </div>
   );
 }
@@ -559,17 +532,17 @@ const SlotCard = memo(function SlotCard({
   slot, stats, visible, onToggle, online, paused,
 }: { slot: string; stats: Stats; visible: boolean; onToggle: (slot: string) => void; online: boolean; paused: boolean }) {
   return (
-    <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
+    <div className="bg-white rounded shadow-sm border border-slate-200 overflow-hidden flex flex-col">
       <div className="bg-slate-50 border-b border-slate-200 p-3 flex flex-wrap justify-between items-center gap-2">
         <div className="flex flex-wrap items-center gap-3">
-          <h2 className="text-sm font-black text-slate-800 uppercase">{slot}</h2>
+          <h2 className="text-sm font-bold text-slate-800 uppercase">{slot}</h2>
           <Chips total={stats.h} good={stats.g} bad={stats.b} />
           <CycleChip stats={stats} />
         </div>
         <button
           onClick={() => onToggle(slot)}
           aria-pressed={!visible}
-          className="text-xs font-bold text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 rounded-md transition-colors flex items-center gap-1 border border-indigo-200"
+          className="text-xs font-bold text-teal-600 hover:text-teal-800 bg-teal-50 hover:bg-teal-100 px-3 py-1.5 rounded transition-colors flex items-center gap-1 border border-teal-200"
         >
           <EyeIcon off={visible} />
           {visible ? 'Hide' : 'Unhide'}
@@ -584,39 +557,30 @@ const SlotCard = memo(function SlotCard({
   );
 });
 
-/* ------------------------------------------------------------------ */
-/* Tampilan 3D (three.js): satu scene untuk 1 atau banyak line         */
-/* ------------------------------------------------------------------ */
 type Line3DItem = { slot: string; stats: Stats };
 
-function makeLabel(w: number, h: number) {
+const rbox3 = (w: number, h: number, d: number, r = 0.03) =>
+  new RoundedBoxGeometry(w, h, d, 2, Math.max(0.002, Math.min(r, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001)));
+
+const flat = (geo: THREE.BufferGeometry, matrix: THREE.Matrix4) => {
+  const g = geo.index ? geo.toNonIndexed() : geo.clone();
+  geo.dispose();
+  g.applyMatrix4(matrix);
+  Object.keys(g.attributes).forEach((k) => {
+    if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
+  });
+  return g;
+};
+
+const boxesGeo = (items: [number[], number[]][]) =>
+  mergeGeometries(items.map(([s, p]) => flat(new THREE.BoxGeometry(s[0], s[1], s[2]), new THREE.Matrix4().makeTranslation(p[0], p[1], p[2]))))!;
+
+const canvasTex = (size: number, draw: (g: CanvasRenderingContext2D, s: number) => void) => {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = Math.round((512 * h) / w);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture }));
-  sprite.scale.set(w, h, 1);
-  let last = '';
-  const draw = (rows: [string, string][]) => {
-    const key = JSON.stringify(rows);
-    if (key === last) return;
-    last = key;
-    const c = canvas.getContext('2d')!;
-    c.fillStyle = '#0f172a';
-    c.fillRect(0, 0, canvas.width, canvas.height);
-    const rh = canvas.height / rows.length;
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    rows.forEach(([text, color], i) => {
-      c.fillStyle = color;
-      c.font = `800 ${Math.min(rh * 0.62, 48)}px ui-sans-serif, system-ui, sans-serif`;
-      c.fillText(text, 256, rh * (i + 0.5), 496);
-    });
-    texture.needsUpdate = true;
-  };
-  return { sprite, draw };
-}
+  canvas.width = canvas.height = size;
+  draw(canvas.getContext('2d')!, size);
+  return new THREE.CanvasTexture(canvas);
+};
 
 function Line3D({ lines, online, dark, paused }: { lines: Line3DItem[]; online: boolean; dark: boolean; paused: boolean }) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -630,19 +594,17 @@ function Line3D({ lines, online, dark, paused }: { lines: Line3DItem[]; online: 
     if (!host) return;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#e8edf3');
-    scene.fog = new THREE.Fog('#e8edf3', 60, 160);
+    const bg = new THREE.Color('#e8edf3');
+    scene.background = bg;
+    const fog = new THREE.Fog('#e8edf3', 60, 160);
+    scene.fog = fog;
 
     const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 250);
-    const renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      alpha: false,
-      powerPreference: 'high-performance',
-    });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMappingExposure = 1.05;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.domElement.style.display = 'block';
@@ -650,146 +612,294 @@ function Line3D({ lines, online, dark, paused }: { lines: Line3DItem[]; online: 
     renderer.domElement.style.height = '100%';
     host.appendChild(renderer.domElement);
 
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const room = new RoomEnvironment();
+    const envTex = pmrem.fromScene(room, 0.04).texture;
+    (room as unknown as { dispose?: () => void }).dispose?.();
+    pmrem.dispose();
+    scene.environment = envTex;
+
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.065;
-    controls.enablePan = true;
-    controls.enableZoom = true;
-    controls.enableRotate = true;
     controls.minPolarAngle = 0.18;
     controls.maxPolarAngle = Math.PI / 2.04;
     controls.minDistance = 8;
     controls.maxDistance = 95;
     controls.target.set(0, 1.2, 0);
 
-    const hemi = new THREE.HemisphereLight('#ffffff', '#64748b', 1.45);
-    const keyLight = new THREE.DirectionalLight('#ffffff', 2.25);
+    const hemi = new THREE.HemisphereLight('#ffffff', '#64748b', 0.8);
+    const keyLight = new THREE.DirectionalLight('#fff7ec', 2.4);
     keyLight.position.set(-12, 24, 16);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(2048, 2048);
-    keyLight.shadow.camera.left = -35;
-    keyLight.shadow.camera.right = 35;
-    keyLight.shadow.camera.top = 35;
-    keyLight.shadow.camera.bottom = -35;
-    keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 90;
+    const span = Math.min(36, 13 + count * 4);
+    Object.assign(keyLight.shadow.camera, { left: -span, right: span, top: span, bottom: -span, near: 1, far: 90 });
     keyLight.shadow.bias = -0.00025;
-    const fillLight = new THREE.DirectionalLight('#bfdbfe', 0.75);
+    keyLight.shadow.normalBias = 0.03;
+    const fillLight = new THREE.DirectionalLight('#bfdbfe', 0.6);
     fillLight.position.set(14, 10, -18);
-    const rimLight = new THREE.PointLight('#38bdf8', 18, 55);
-    rimLight.position.set(0, 8, -12);
-    scene.add(hemi, keyLight, fillLight, rimLight);
+    const rimA = new THREE.PointLight('#22d3ee', 120, 40);
+    rimA.position.set(-6, 7, 8);
+    const rimB = new THREE.PointLight('#a855f7', 100, 40);
+    rimB.position.set(8, 7, -8);
+    rimA.visible = rimB.visible = false;
+    scene.add(hemi, keyLight, fillLight, rimA, rimB);
 
     const mat = (color: string, extra: THREE.MeshStandardMaterialParameters = {}) =>
       new THREE.MeshStandardMaterial({ color, roughness: 0.42, metalness: 0.48, ...extra });
+    const paint = (color: string) =>
+      new THREE.MeshPhysicalMaterial({ color, metalness: 0.2, roughness: 0.34, clearcoat: 0.8, clearcoatRoughness: 0.18 });
 
-    const floorMat = mat('#d7dee7', { roughness: 0.92, metalness: 0.04 });
+    const floorTex = canvasTex(512, (g, s) => {
+      g.fillStyle = '#dcdcdc';
+      g.fillRect(0, 0, s, s);
+      const img = g.getImageData(0, 0, s, s);
+      for (let i = 0; i < img.data.length; i += 4) {
+        const n = (Math.random() - 0.5) * 18;
+        img.data[i] += n;
+        img.data[i + 1] += n;
+        img.data[i + 2] += n;
+      }
+      g.putImageData(img, 0, 0);
+      g.strokeStyle = 'rgba(0,0,0,0.14)';
+      g.lineWidth = 3;
+      [0, s].forEach((v) => {
+        g.beginPath(); g.moveTo(v, 0); g.lineTo(v, s); g.stroke();
+        g.beginPath(); g.moveTo(0, v); g.lineTo(s, v); g.stroke();
+      });
+    });
+    floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping;
+    floorTex.repeat.set(45, 45);
+    floorTex.colorSpace = THREE.SRGBColorSpace;
+    floorTex.anisotropy = 4;
+    const floorMat = mat('#d7dee7', { roughness: 0.85, metalness: 0.04, map: floorTex });
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(180, 180), floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = -0.08;
     floor.receiveShadow = true;
     scene.add(floor);
 
-    const grid = new THREE.GridHelper(100, 100, '#94a3b8', '#cbd5e1');
-    grid.position.y = -0.065;
-    (grid.material as THREE.Material).transparent = true;
-    (grid.material as THREE.Material).opacity = 0.24;
-    scene.add(grid);
+    const gridDark = new THREE.GridHelper(100, 100, '#22d3ee', '#0e7490');
+    gridDark.position.y = -0.065;
+    const gridMat = gridDark.material as THREE.Material;
+    gridMat.transparent = true;
+    gridMat.opacity = 0.3;
+    gridDark.visible = false;
+    scene.add(gridDark);
 
-    const steel = mat('#aebbc9', { metalness: 0.82, roughness: 0.3 });
-    const brightSteel = mat('#dce4ec', { metalness: 0.86, roughness: 0.24 });
+    const glowTex = canvasTex(64, (g, s) => {
+      const r = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+      r.addColorStop(0, 'rgba(255,255,255,1)');
+      r.addColorStop(0.25, 'rgba(255,255,255,0.5)');
+      r.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = r;
+      g.fillRect(0, 0, s, s);
+    });
+
+    const steel = mat('#aebbc9', { metalness: 0.85, roughness: 0.28 });
+    const brightSteel = mat('#dce4ec', { metalness: 0.9, roughness: 0.22 });
     const darkSteel = mat('#334155', { metalness: 0.72, roughness: 0.34 });
     const frame = mat('#64748b', { metalness: 0.78, roughness: 0.32 });
     const black = mat('#172333', { metalness: 0.48, roughness: 0.38 });
-    const rubber = mat('#111827', { metalness: 0.08, roughness: 0.86 });
-    const yellow = mat('#f4c430', { metalness: 0.35, roughness: 0.4 });
+    const rubber = mat('#111827', { metalness: 0.05, roughness: 0.86 });
+    const yellow = paint('#f4c430');
     const yellowDark = mat('#b7791f', { metalness: 0.55, roughness: 0.42 });
-    const blank = mat('#dbe4ed', { metalness: 0.58, roughness: 0.3 });
-    const paper = mat('#f8fafc', { metalness: 0.08, roughness: 0.72 });
-    const ink = mat('#020617', { metalness: 0.15, roughness: 0.7 });
-    const redPart = mat('#dc5656', { metalness: 0.32, roughness: 0.4 });
-    const glass = mat('#67c7e8', { transparent: true, opacity: 0.28, roughness: 0.12, metalness: 0.12, depthWrite: false });
-    const laserMat = new THREE.MeshBasicMaterial({ color: '#ff2638', transparent: true, opacity: 0.85 });
-    const beamMat = new THREE.MeshBasicMaterial({ color: '#ff3030', transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false });
-    const ledGreen = mat('#22c55e', { emissive: '#16a34a', emissiveIntensity: 0.8 });
-    const ledAmber = mat('#f59e0b', { emissive: '#d97706', emissiveIntensity: 0.7 });
-    const ledRed = mat('#ef4444', { emissive: '#dc2626', emissiveIntensity: 0.8 });
+    const blank = mat('#dbe4ed', { metalness: 0.7, roughness: 0.28 });
+    const paper = mat('#f8fafc', { metalness: 0.02, roughness: 0.75 });
+    const ink = mat('#020617', { metalness: 0.1, roughness: 0.7 });
+    const redPart = paint('#dc5656');
+    const safetyGlass = new THREE.MeshPhysicalMaterial({
+      color: '#ff9a3c', transparent: true, opacity: 0.32, roughness: 0.05, metalness: 0, clearcoat: 1, depthWrite: false,
+    });
+    const laserMat = new THREE.MeshBasicMaterial({ color: '#ff2638', transparent: true, opacity: 0.9 });
+    const beamMat = new THREE.MeshBasicMaterial({ color: '#ff3030', transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false });
+    const ledGreen = mat('#22c55e', { emissive: '#16a34a', emissiveIntensity: 1.2, metalness: 0.1 });
+    const ledAmber = mat('#f59e0b', { emissive: '#d97706', emissiveIntensity: 1.0, metalness: 0.1 });
+    const ledRed = mat('#ef4444', { emissive: '#dc2626', emissiveIntensity: 1.2, metalness: 0.1 });
+    const cabinetMat = paint('#d5dbe2');
+    const goodBinMat = paint('#15803d');
+    const badBinMat = paint('#b91c1c');
+    const neon = new THREE.MeshBasicMaterial({ color: '#22d3ee', visible: false });
+    const neonViolet = new THREE.MeshBasicMaterial({ color: '#a855f7', visible: false });
 
-    const box = (parent: THREE.Object3D, material: THREE.Material, size: number[], pos: number[]) => {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(size[0], size[1], size[2]), material);
-      mesh.position.set(pos[0], pos[1], pos[2]);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      parent.add(mesh);
-      return mesh;
+    const S = new Map<THREE.Material, THREE.BufferGeometry[]>();
+    const tmp = new THREE.Object3D();
+    const put = (m: THREE.Material, geo: THREE.BufferGeometry, p: number[], rot: number[] = [0, 0, 0], q?: THREE.Quaternion) => {
+      tmp.position.set(p[0], p[1], p[2]);
+      if (q) tmp.quaternion.copy(q);
+      else tmp.rotation.set(rot[0], rot[1], rot[2]);
+      tmp.updateMatrix();
+      const list = S.get(m) || [];
+      list.push(flat(geo, tmp.matrix));
+      S.set(m, list);
     };
-
-    const cylinder = (parent: THREE.Object3D, material: THREE.Material, radius: number, length: number, pos: number[], radial = 20) => {
-      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length, radial), material);
-      mesh.position.set(pos[0], pos[1], pos[2]);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      parent.add(mesh);
-      return mesh;
+    const sbox = (m: THREE.Material, s: number[], p: number[], r = 0.02) =>
+      put(m, r > 0 ? rbox3(s[0], s[1], s[2], r) : new THREE.BoxGeometry(s[0], s[1], s[2]), p);
+    const scyl = (m: THREE.Material, radius: number, length: number, p: number[], radial = 20, rot?: number[]) =>
+      put(m, new THREE.CylinderGeometry(radius, radius, length, radial), p, rot);
+    const sbeam = (m: THREE.Material, a: THREE.Vector3, b: THREE.Vector3, t = 0.09) => {
+      const d = b.clone().sub(a);
+      put(m, new THREE.BoxGeometry(t, d.length(), t), [(a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2], undefined,
+        new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
     };
+    const sbolt = (x: number, y: number, z: number) => scyl(brightSteel, 0.055, 0.025, [x, y, z], 8, [Math.PI / 2, 0, 0]);
+    const X = Math.PI / 2;
 
-    const beamBetween = (parent: THREE.Object3D, material: THREE.Material, a: THREE.Vector3, b: THREE.Vector3, thickness = 0.09) => {
-      const delta = new THREE.Vector3().subVectors(b, a);
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(thickness, delta.length(), thickness), material);
-      mesh.position.copy(a).add(b).multiplyScalar(0.5);
-      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), delta.normalize());
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      parent.add(mesh);
-      return mesh;
+    sbox(yellow, [18.8, 0.018, 0.075], [-0.4, 0.015, -2.35], 0);
+    sbox(yellow, [18.8, 0.018, 0.075], [-0.4, 0.015, 2.35], 0);
+    [-2.35, 2.35].forEach((z) => sbox(neon, [18.8, 0.02, 0.03], [-0.4, 0.026, z], 0));
+    for (let x = -8.5; x < 8.5; x += 1.1) sbox(yellow, [0.52, 0.02, 0.08], [x, 0.02, 2.8], 0);
+
+    sbox(rubber, [16.6, 0.16, 1.52], [-0.45, 1.28, 0], 0.03);
+    sbox(darkSteel, [16.8, 0.18, 1.72], [-0.45, 1.16, 0], 0.03);
+    [-0.91, 0.91].forEach((z) => {
+      sbox(brightSteel, [16.7, 0.3, 0.13], [-0.45, 1.38, z], 0.03);
+      sbox(yellow, [16.7, 0.045, 0.035], [-0.45, 1.55, z], 0);
+      sbox(neon, [16.7, 0.02, 0.02], [-0.45, 1.46, z + Math.sign(z) * 0.075], 0);
+    });
+    [-8.75, 7.85].forEach((x) => scyl(steel, 0.17, 1.62, [x, 1.28, 0], 28, [X, 0, 0]));
+    for (let x = -8.1; x <= 7.3; x += 0.68) {
+      scyl(steel, 0.105, 1.68, [x, 1.22, 0], 16, [X, 0, 0]);
+      scyl(darkSteel, 0.13, 0.06, [x, 1.22, -0.86], 16, [X, 0, 0]);
+      scyl(darkSteel, 0.13, 0.06, [x, 1.22, 0.86], 16, [X, 0, 0]);
+    }
+    const legXs = [-7.4, -3.8, -0.2, 3.4, 6.8];
+    legXs.forEach((x) => {
+      [-0.72, 0.72].forEach((z) => {
+        sbox(frame, [0.18, 1.08, 0.18], [x, 0.57, z], 0.025);
+        sbox(darkSteel, [0.34, 0.09, 0.34], [x, 0.06, z], 0.02);
+        scyl(yellowDark, 0.085, 0.12, [x, 0.015, z], 12);
+        sbolt(x, 1.42, z + (z > 0 ? 0.08 : -0.08));
+      });
+      sbox(steel, [0.16, 0.12, 1.55], [x, 0.9, 0], 0.02);
+    });
+    for (let i = 0; i < legXs.length - 1; i++) {
+      const x1 = legXs[i], x2 = legXs[i + 1];
+      sbeam(frame, new THREE.Vector3(x1, 0.15, -0.72), new THREE.Vector3(x2, 0.95, -0.72), 0.075);
+      sbeam(frame, new THREE.Vector3(x1, 0.95, 0.72), new THREE.Vector3(x2, 0.15, 0.72), 0.075);
+    }
+    [-7.6, -4.2, -0.7, 2.8, 6.2].forEach((x) => [-0.99, 0.99].forEach((z) => sbolt(x, 1.43, z)));
+
+    [-1.12, 1.12].forEach((z) => {
+      sbox(darkSteel, [0.24, 2.85, 0.24], [-5.55, 2.05, z], 0.03);
+      sbox(yellow, [0.3, 0.12, 0.3], [-5.55, 3.48, z], 0.02);
+      sbox(steel, [0.42, 0.16, 0.34], [-5.55, 0.68, z], 0.02);
+    });
+    sbox(brightSteel, [0.34, 0.28, 2.55], [-5.55, 3.5, 0], 0.04);
+    sbox(black, [0.72, 0.48, 0.78], [-5.55, 3.12, 0], 0.06);
+    sbox(ink, [0.42, 0.06, 0.5], [-5.55, 2.86, 0], 0.01);
+    sbox(neon, [0.02, 0.02, 2.55], [-5.37, 3.5, 0], 0);
+
+    [-2.5, 0.15].forEach((x) => [-1.12, 1.12].forEach((z) => {
+      sbox(darkSteel, [0.18, 2.1, 0.18], [x, 2.55, z], 0.025);
+      sbox(yellow, [0.24, 0.1, 0.24], [x, 3.62, z], 0.02);
+    }));
+    sbox(steel, [2.85, 0.22, 2.48], [-1.18, 3.62, 0], 0.05);
+    sbox(yellow, [2.86, 0.09, 2.5], [-1.18, 3.46, 0], 0.02);
+    sbox(darkSteel, [2.7, 0.14, 0.14], [-1.18, 1.55, 1.12], 0.02);
+    sbox(brightSteel, [2.55, 0.15, 0.07], [-1.18, 3.185, 1.16], 0.015);
+    sbox(brightSteel, [2.55, 0.15, 0.07], [-1.18, 1.915, 1.16], 0.015);
+    [-1.205, 1.205].forEach((dx) => sbox(brightSteel, [0.14, 1.42, 0.07], [-1.18 + dx, 2.55, 1.16], 0.015));
+    sbox(safetyGlass, [2.28, 1.12, 0.03], [-1.18, 2.55, 1.18], 0);
+    sbox(steel, [2.55, 1.8, 0.05], [-1.18, 2.5, -1.15], 0.015);
+    [-2.55, 0.2].forEach((x) => sbox(steel, [0.05, 1.2, 2.24], [x, 2.8, 0], 0.015));
+    sbox(black, [0.62, 0.52, 0.58], [-1.18, 3.0, 0], 0.06);
+    sbox(darkSteel, [0.18, 0.12, 0.18], [-1.18, 2.68, 0], 0.03);
+    sbox(yellow, [2.65, 0.08, 0.08], [-1.18, 1.82, 1.22], 0);
+    sbox(darkSteel, [0.08, 0.48, 0.1], [-0.08, 2.42, 1.27], 0.02);
+    sbox(ledGreen, [0.12, 0.12, 0.04], [-2.28, 3.15, 1.26], 0);
+    scyl(yellow, 0.16, 0.04, [-2.25, 1.95, 1.24], 24, [X, 0, 0]);
+    scyl(ledRed, 0.11, 0.1, [-2.25, 1.95, 1.3], 24, [X, 0, 0]);
+    sbox(neonViolet, [2.86, 0.02, 0.02], [-1.18, 3.5, 1.27], 0);
+
+    const cx = -3.85, cz = -1.85;
+    sbox(darkSteel, [1.25, 2.35, 0.95], [cx, 1.25, cz], 0.04);
+    sbox(cabinetMat, [1.16, 2.22, 0.07], [cx, 1.25, cz + 0.5], 0.02);
+    sbox(black, [0.82, 1.45, 0.035], [cx, 1.35, cz + 0.55], 0.01);
+    sbox(steel, [0.7, 0.1, 0.04], [cx, 2.0, cz + 0.59], 0.01);
+    for (let i = 0; i < 7; i++) sbox(frame, [0.58, 0.025, 0.025], [cx, 0.7 + i * 0.09, cz + 0.59], 0);
+    sbox(ledGreen, [0.09, 0.09, 0.05], [cx - 0.36, 2.02, cz + 0.59], 0);
+    sbox(ledAmber, [0.09, 0.09, 0.05], [cx - 0.12, 2.02, cz + 0.59], 0);
+    sbox(ledRed, [0.09, 0.09, 0.05], [cx + 0.12, 2.02, cz + 0.59], 0);
+    sbox(yellow, [0.16, 0.16, 0.06], [cx + 0.38, 1.3, cz + 0.59], 0.02);
+    [-0.42, 0.42].forEach((x) => {
+      sbox(steel, [0.045, 0.16, 0.035], [cx + x, 1.25, cz + 0.6], 0);
+      sbox(steel, [0.045, 0.16, 0.035], [cx + x, 2.05, cz + 0.6], 0);
+    });
+    sbox(neon, [1.25, 0.02, 0.02], [cx, 2.43, cz + 0.48], 0);
+
+    sbox(darkSteel, [1.4, 0.16, 2.4], [3.0, 1.12, 2.2], 0.03);
+    [-0.66, 0.66].forEach((dx) => sbox(yellow, [0.06, 0.14, 2.4], [3 + dx, 1.27, 2.2], 0.01));
+    for (let z = 1.1; z <= 3.3; z += 0.22) scyl(steel, 0.09, 1.2, [3, 1.16, z], 14, [0, 0, X]);
+    [-0.55, 0.55].forEach((dx) => [1.2, 3.2].forEach((z) => sbox(frame, [0.1, 1.04, 0.1], [3 + dx, 0.52, z], 0.015)));
+    [-0.69, 0.69].forEach((dx) => sbox(neonViolet, [0.02, 0.02, 2.4], [3 + dx, 1.2, 2.2], 0));
+
+    const bin = (x: number, z: number, color: THREE.Material) => {
+      sbox(color, [1.75, 0.12, 1.65], [x, 0.12, z], 0.02);
+      [-0.82, 0.82].forEach((o) => {
+        sbox(color, [0.09, 0.82, 1.65], [x + o, 0.52, z], 0.02);
+        sbox(color, [1.75, 0.82, 0.09], [x, 0.52, z + o], 0.02);
+      });
+      sbox(darkSteel, [1.82, 0.08, 1.72], [x, 0.96, z], 0.02);
+      sbox(neon, [1.84, 0.02, 0.02], [x, 0.98, z + 0.87], 0);
     };
+    bin(8.25, 0, goodBinMat);
+    bin(3.15, 4.35, badBinMat);
 
-    const bolt = (parent: THREE.Object3D, x: number, y: number, z: number) => {
-      const b = cylinder(parent, brightSteel, 0.055, 0.025, [x, y, z], 8);
-      b.rotation.x = Math.PI / 2;
-      return b;
-    };
+    sbox(frame, [0.12, 2.2, 0.12], [2.35, 2.25, -1.55], 0.02);
+    sbox(darkSteel, [0.34, 0.04, 0.34], [2.35, 1.17, -1.55], 0.01);
+    for (let i = 0; i <= 3; i++) scyl(darkSteel, 0.16, 0.025, [2.35, 3.13 + i * 0.24, -1.55], 24);
+    scyl(darkSteel, 0.12, 0.06, [2.35, 3.9, -1.55], 24);
 
-    const makePart = (parent: THREE.Object3D, body: THREE.Material) => {
-      const group = new THREE.Group();
-      box(group, body, [0.82, 0.38, 0.78], [0, 0, 0]);
-      box(group, darkSteel, [0.84, 0.045, 0.8], [0, -0.17, 0]);
-      box(group, paper, [0.34, 0.018, 0.3], [-0.16, 0.205, 0.13]);
-      [-0.11, -0.05, 0.01, 0.07].forEach((x) => box(group, ink, [0.025, 0.012, 0.22], [x - 0.16, 0.22, 0.13]));
-      const mark = new THREE.Group();
-      [-0.22, -0.08, 0.06].forEach((z, i) => box(mark, ink, [i === 1 ? 0.22 : 0.32, 0.018, 0.045], [0.17, 0.2, z]));
-      group.add(mark);
-      parent.add(group);
-      return { g: group, mark };
-    };
+    const template = [...S.entries()].map(([m, list]) => ({ m, geo: mergeGeometries(list)! }));
+    S.forEach((list) => list.forEach((g) => g.dispose()));
 
-    const makeLabel = (w: number, h: number) => {
+    const partBody = rbox3(0.82, 0.38, 0.78, 0.045);
+    const partBase = boxesGeo([[[0.84, 0.045, 0.8], [0, -0.17, 0]]]);
+    const partLabel = boxesGeo([[[0.34, 0.018, 0.3], [-0.16, 0.2, 0.13]]]);
+    const partBars = boxesGeo([-0.11, -0.05, 0.01, 0.07].map((x) => [[0.025, 0.012, 0.22], [x - 0.16, 0.212, 0.13]] as [number[], number[]]));
+    const partMark = boxesGeo([-0.22, -0.08, 0.06].map((z, i) => [[i === 1 ? 0.22 : 0.32, 0.018, 0.045], [0.17, 0.2, z]] as [number[], number[]]));
+    const partSet: [THREE.BufferGeometry, THREE.Material][] = [[partBody, blank], [partBase, darkSteel], [partLabel, paper], [partBars, ink], [partMark, ink]];
+    const slatGeo = new THREE.BoxGeometry(0.045, 0.025, 1.5);
+    const PARTS = 7;
+    const SLATS = 22;
+    const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+
+    const makeBoard = (w: number, h: number) => {
       const canvas = document.createElement('canvas');
       canvas.width = 768;
       canvas.height = Math.round((768 * h) / w);
       const texture = new THREE.CanvasTexture(canvas);
       texture.colorSpace = THREE.SRGBColorSpace;
-      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true }));
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false }));
       sprite.scale.set(w, h, 1);
       let last = '';
-      const draw = (rows: [string, string][]) => {
-        const key = JSON.stringify(rows);
+      const draw = (rows: [string, string][], neonOn: boolean) => {
+        const key = JSON.stringify(rows) + neonOn;
         if (key === last) return;
         last = key;
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
-        ctx.fillStyle = '#101c2b';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.strokeStyle = '#64748b';
+        const W = canvas.width, Hh = canvas.height, r = 28;
+        ctx.clearRect(0, 0, W, Hh);
+        ctx.beginPath();
+        ctx.moveTo(r, 4); ctx.arcTo(W - 4, 4, W - 4, Hh - 4, r); ctx.arcTo(W - 4, Hh - 4, 4, Hh - 4, r);
+        ctx.arcTo(4, Hh - 4, 4, 4, r); ctx.arcTo(4, 4, W - 4, 4, r); ctx.closePath();
+        ctx.fillStyle = neonOn ? 'rgba(3,10,22,0.9)' : 'rgba(16,28,43,0.94)';
+        ctx.fill();
         ctx.lineWidth = 8;
-        ctx.strokeRect(4, 4, canvas.width - 8, canvas.height - 8);
-        const rowHeight = canvas.height / rows.length;
+        ctx.strokeStyle = neonOn ? '#22d3ee' : '#64748b';
+        ctx.stroke();
+        const rowHeight = Hh / rows.length;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         rows.forEach(([label, color], i) => {
           ctx.fillStyle = color;
-          ctx.font = `800 ${Math.min(rowHeight * 0.58, 54)}px Arial`;
-          ctx.fillText(label, canvas.width / 2, rowHeight * (i + 0.5), canvas.width - 24);
+          ctx.shadowColor = neonOn ? color : 'transparent';
+          ctx.shadowBlur = neonOn ? 14 : 0;
+          ctx.font = `800 ${Math.min(rowHeight * 0.58, 54)}px ui-sans-serif, system-ui, Arial`;
+          ctx.fillText(label, W / 2, rowHeight * (i + 0.5), W - 32);
         });
         texture.needsUpdate = true;
       };
@@ -800,156 +910,98 @@ function Line3D({ lines, online, dark, paused }: { lines: Line3DItem[]; online: 
       const root = new THREE.Group();
       root.position.z = (index - (count - 1) / 2) * 7.2;
       scene.add(root);
-
-      // Floor marking: batas area mesin dan jalur operator.
-      box(root, yellow, [18.8, 0.018, 0.075], [-0.4, 0.015, -2.35]);
-      box(root, yellow, [18.8, 0.018, 0.075], [-0.4, 0.015, 2.35]);
-      for (let x = -8.5; x < 8.5; x += 1.1) {
-        box(root, yellow, [0.52, 0.02, 0.08], [x, 0.02, 2.8]);
-      }
-
-      // Conveyor heavy-duty: side rail, cross member, adjustable feet and braces.
-      box(root, rubber, [16.6, 0.16, 1.52], [-0.45, 1.28, 0]);
-      box(root, darkSteel, [16.8, 0.18, 1.72], [-0.45, 1.16, 0]);
-      [-0.91, 0.91].forEach((z) => {
-        box(root, brightSteel, [16.7, 0.3, 0.13], [-0.45, 1.38, z]);
-        box(root, yellow, [16.7, 0.045, 0.035], [-0.45, 1.55, z]);
+      template.forEach(({ m, geo }) => {
+        const mesh = new THREE.Mesh(geo, m);
+        const lit = m instanceof THREE.MeshStandardMaterial && !(m === safetyGlass);
+        mesh.castShadow = lit;
+        mesh.receiveShadow = lit;
+        root.add(mesh);
       });
-      const rollerGroup = new THREE.Group();
-      root.add(rollerGroup);
-      for (let x = -8.1; x <= 7.3; x += 0.68) {
-        const roller = cylinder(rollerGroup, steel, 0.105, 1.68, [x, 1.22, 0], 16);
-        roller.rotation.z = Math.PI / 2;
-        cylinder(rollerGroup, darkSteel, 0.13, 0.06, [x, 1.22, -0.86], 16).rotation.z = Math.PI / 2;
-        cylinder(rollerGroup, darkSteel, 0.13, 0.06, [x, 1.22, 0.86], 16).rotation.z = Math.PI / 2;
-      }
-      const slats = Array.from({ length: 22 }, () => box(root, frame, [0.045, 0.025, 1.5], [0, 1.57, 0]));
 
-      const legXs = [-7.4, -3.8, -0.2, 3.4, 6.8];
-      legXs.forEach((x) => {
-        [-0.72, 0.72].forEach((z) => {
-          box(root, frame, [0.18, 1.08, 0.18], [x, 0.57, z]);
-          box(root, darkSteel, [0.34, 0.09, 0.34], [x, 0.06, z]);
-          cylinder(root, yellowDark, 0.085, 0.12, [x, 0.015, z], 12);
-          bolt(root, x, 1.42, z + (z > 0 ? 0.08 : -0.08));
-        });
-        box(root, steel, [0.16, 0.12, 1.55], [x, 0.9, 0]);
+      const slats = new THREE.InstancedMesh(slatGeo, frame, SLATS);
+      slats.frustumCulled = false;
+      slats.castShadow = slats.receiveShadow = true;
+      root.add(slats);
+      const parts = partSet.map(([geo, m]) => {
+        const inst = new THREE.InstancedMesh(geo, m, PARTS);
+        inst.frustumCulled = false;
+        inst.castShadow = inst.receiveShadow = true;
+        root.add(inst);
+        return inst;
       });
-      for (let i = 0; i < legXs.length - 1; i++) {
-        const x1 = legXs[i], x2 = legXs[i + 1];
-        beamBetween(root, frame, new THREE.Vector3(x1, 0.15, -0.72), new THREE.Vector3(x2, 0.95, -0.72), 0.075);
-        beamBetween(root, frame, new THREE.Vector3(x1, 0.95, 0.72), new THREE.Vector3(x2, 0.15, 0.72), 0.075);
-      }
 
-      const parts = Array.from({ length: 7 }, () => makePart(root, blank));
-
-      // 1. Barcode scanner gantry with rigid uprights and sensor head.
-      [-1.12, 1.12].forEach((z) => {
-        box(root, darkSteel, [0.24, 2.85, 0.24], [-5.55, 2.05, z]);
-        box(root, yellow, [0.3, 0.12, 0.3], [-5.55, 3.48, z]);
-        box(root, steel, [0.42, 0.16, 0.34], [-5.55, 0.68, z]);
-      });
-      box(root, brightSteel, [0.34, 0.28, 2.55], [-5.55, 3.5, 0]);
-      box(root, black, [0.72, 0.48, 0.78], [-5.55, 3.12, 0]);
-      box(root, ink, [0.42, 0.06, 0.5], [-5.55, 2.86, 0]);
-      const scanBeam = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.12, 4, 1, true), beamMat);
-      scanBeam.position.set(-5.55, 2.0, 0);
+      const scanBeam = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.82, 4, 1, true), beamMat);
+      scanBeam.position.set(-5.55, 2.4, 0);
       root.add(scanBeam);
-      const scanHead = box(root, ledRed, [0.18, 0.08, 0.18], [-5.55, 2.82, 0]);
+      const scanHead = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.08, 0.18), ledRed);
+      scanHead.position.set(-5.55, 2.82, 0);
+      root.add(scanHead);
 
-      // 2. Laser marking enclosure: rigid cabinet, reinforced frame and guarded window.
-      const enclosure = new THREE.Group();
-      root.add(enclosure);
-      [-2.5, 0.15].forEach((x) => [-1.12, 1.12].forEach((z) => {
-        box(enclosure, darkSteel, [0.18, 2.1, 0.18], [x, 2.55, z]);
-        box(enclosure, yellow, [0.24, 0.1, 0.24], [x, 3.62, z]);
+      const laser = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.64, 8), laserMat);
+      laser.position.set(-1.18, 2.3, 0);
+      root.add(laser);
+      const spark = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 8), new THREE.MeshBasicMaterial({ color: '#fff3a0' }));
+      spark.position.set(-1.18, 1.99, 0);
+      const sparkGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: glowTex, color: '#ffb020', blending: THREE.AdditiveBlending, depthWrite: false, transparent: true,
       }));
-      box(enclosure, steel, [2.85, 0.22, 2.48], [-1.18, 3.62, 0]);
-      box(enclosure, yellow, [2.86, 0.09, 2.5], [-1.18, 3.46, 0]);
-      box(enclosure, darkSteel, [2.7, 0.14, 0.14], [-1.18, 1.55, 1.12]);
-      box(enclosure, brightSteel, [2.55, 1.42, 0.07], [-1.18, 2.55, 1.16]);
-      box(enclosure, glass, [2.28, 1.12, 0.035], [-1.18, 2.62, 1.205]);
-      box(enclosure, black, [0.62, 0.52, 0.58], [-1.18, 3.0, 0]);
-      box(enclosure, yellow, [2.65, 0.08, 0.08], [-1.18, 1.82, 1.22]);
-      box(enclosure, darkSteel, [0.08, 0.48, 0.1], [-0.08, 2.42, 1.27]);
-      box(enclosure, ledGreen, [0.12, 0.12, 0.04], [-2.28, 3.15, 1.26]);
-      const laser = box(enclosure, laserMat, [0.035, 1.1, 0.035], [-1.18, 2.02, 0]);
-      const spark = new THREE.Mesh(new THREE.SphereGeometry(0.105, 16, 12), new THREE.MeshBasicMaterial({ color: '#fde047' }));
-      spark.position.set(-1.18, 1.55, 0);
-      enclosure.add(spark);
-      // Emergency stop is a visual element only; it is not a safety circuit.
-      cylinder(enclosure, ledRed, 0.12, 0.12, [-2.25, 1.95, 1.3], 16);
+      sparkGlow.scale.setScalar(0.7);
+      sparkGlow.position.copy(spark.position);
+      root.add(spark, sparkGlow);
 
-      // PLC / electrical cabinet with door, ventilation and status lamps.
-      const cabinet = new THREE.Group();
-      cabinet.position.set(-3.85, 0, -1.85);
-      root.add(cabinet);
-      box(cabinet, darkSteel, [1.25, 2.35, 0.95], [0, 1.25, 0]);
-      box(cabinet, brightSteel, [1.16, 2.22, 0.07], [0, 1.25, 0.5]);
-      box(cabinet, black, [0.82, 1.45, 0.035], [0, 1.35, 0.55]);
-      box(cabinet, steel, [0.7, 0.1, 0.04], [0, 2.0, 0.59]);
-      for (let i = 0; i < 7; i++) box(cabinet, frame, [0.58, 0.025, 0.025], [0, 0.7 + i * 0.09, 0.59]);
-      box(cabinet, ledGreen, [0.09, 0.09, 0.05], [-0.36, 2.02, 0.59]);
-      box(cabinet, ledAmber, [0.09, 0.09, 0.05], [-0.12, 2.02, 0.59]);
-      box(cabinet, ledRed, [0.09, 0.09, 0.05], [0.12, 2.02, 0.59]);
-      box(cabinet, yellow, [0.16, 0.16, 0.06], [0.38, 1.3, 0.59]);
-      [-0.42, 0.42].forEach((x) => {
-        box(cabinet, steel, [0.045, 0.16, 0.035], [x, 1.25, 0.6]);
-        box(cabinet, steel, [0.045, 0.16, 0.035], [x, 2.05, 0.6]);
-      });
-
-      // 3. Sorting diverter, reject conveyor, and separated bins.
       const arm = new THREE.Group();
       arm.position.set(3.45, 1.72, -0.82);
-      box(arm, yellow, [1.55, 0.18, 0.16], [-0.62, 0, 0]);
-      box(arm, black, [0.25, 0.48, 0.24], [0, -0.14, 0]);
-      cylinder(arm, brightSteel, 0.16, 0.2, [0, 0.08, 0], 20);
+      [
+        [new RoundedBoxGeometry(1.55, 0.18, 0.16, 2, 0.04), yellow, -0.62, 0, 0],
+        [new RoundedBoxGeometry(0.25, 0.48, 0.24, 2, 0.04), black, 0, -0.14, 0],
+        [new THREE.CylinderGeometry(0.16, 0.16, 0.2, 20), brightSteel, 0, 0.08, 0],
+      ].forEach(([g, m, x, y, z]) => {
+        const mesh = new THREE.Mesh(g as THREE.BufferGeometry, m as THREE.Material);
+        mesh.position.set(x as number, y as number, z as number);
+        mesh.castShadow = mesh.receiveShadow = true;
+        arm.add(mesh);
+      });
       root.add(arm);
 
-      box(root, darkSteel, [3.2, 0.16, 1.45], [3.0, 0.88, 2.0]);
-      [-0.68, 0.68].forEach((x) => box(root, yellow, [0.1, 0.2, 1.48], [3 + x, 1.0, 2.0]));
-      for (let z = 1.35; z <= 2.65; z += 0.26) {
-        const roller = cylinder(root, steel, 0.09, 3.0, [3, 0.92, z], 14);
-        roller.rotation.z = Math.PI / 2;
-      }
-      [-0.5, 0.5].forEach((x) => [1.55, 2.45].forEach((z) => {
-        box(root, frame, [0.14, 0.75, 0.14], [3 + x, 0.42, z]);
-      }));
-
-      const bin = (x: number, z: number, color: THREE.Material) => {
-        box(root, color, [1.75, 0.12, 1.65], [x, 0.12, z]);
-        [-0.82, 0.82].forEach((offset) => {
-          box(root, color, [0.09, 0.82, 1.65], [x + offset, 0.52, z]);
-          box(root, color, [1.75, 0.82, 0.09], [x, 0.52, z + offset]);
-        });
-        box(root, darkSteel, [1.82, 0.08, 1.72], [x, 0.96, z]);
-      };
-      const goodBinMat = mat('#15803d', { metalness: 0.42, roughness: 0.48 });
-      const badBinMat = mat('#b91c1c', { metalness: 0.42, roughness: 0.48 });
-      bin(8.25, 0, goodBinMat);
-      bin(3.15, 4.35, badBinMat);
-      const reject = makePart(root, redPart);
-      reject.g.visible = false;
-
-      // Tower lamp + industrial HMI status panel.
-      box(root, frame, [0.12, 2.2, 0.12], [2.35, 2.25, -1.55]);
-      const lamps = [ledGreen, ledAmber, ledRed];
-      lamps.forEach((material, i) => {
-        cylinder(root, material, 0.15, 0.22, [2.35, 3.25 + i * 0.24, -1.55], 20);
+      const reject = new THREE.Group();
+      partSet.forEach(([geo, m], i) => {
+        const mesh = new THREE.Mesh(geo, i === 0 ? redPart : m);
+        mesh.castShadow = true;
+        reject.add(mesh);
       });
-      const board = makeLabel(4.8, 2.35);
+      reject.visible = false;
+      root.add(reject);
+
+      const lampColors = ['#22c55e', '#f59e0b', '#ef4444'];
+      const lamps = lampColors.map((c, i) => {
+        const m = new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.1, roughness: 0.25, metalness: 0, transparent: true, opacity: 0.94 });
+        const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.21, 24), m);
+        lens.position.set(2.35, 3.25 + i * 0.24, -1.55);
+        const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: glowTex, color: c, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0,
+        }));
+        glow.scale.setScalar(1.2);
+        glow.position.copy(lens.position);
+        root.add(lens, glow);
+        return { m, glow, base: new THREE.Color(c) };
+      });
+
+      const board = makeBoard(4.8, 2.35);
       board.sprite.position.set(5.4, 3.55, -0.75);
       root.add(board.sprite);
 
-      // Visible fastening points on the main machine frame.
-      [-7.6, -4.2, -0.7, 2.8, 6.2].forEach((x) => [-0.99, 0.99].forEach((z) => bolt(root, x, 1.43, z)));
+      return { slats, parts, scanBeam, scanHead, laser, spark, sparkGlow, arm, reject, lamps, board, slot: '', bad: 0, flash: 0, travel: 0 };
+    });
 
-      return { slats, parts, scanBeam, scanHead, laser, spark, arm, reject, lamps, board, slot: '', bad: 0, flash: 0, travel: 0 };
+    const envMats = new Set<THREE.MeshStandardMaterial>();
+    scene.traverse((o) => {
+      const m = (o as THREE.Mesh).material;
+      if (m instanceof THREE.MeshStandardMaterial) envMats.add(m);
     });
 
     const resetCamera = () => {
-      const span = Math.max(1, count - 1);
-      const d = count === 1 ? 1 : 1 + span * 0.17;
+      const s = Math.max(1, count - 1);
+      const d = count === 1 ? 1 : 1 + s * 0.17;
       camera.position.set(13.5 * d, 11.5 * d, 18.5 * d);
       controls.target.set(0, 1.25, 0);
       controls.update();
@@ -969,26 +1021,42 @@ function Line3D({ lines, online, dark, paused }: { lines: Line3DItem[]; online: 
     resize();
     resetCamera();
 
+    let onScreen = true;
+    const io = new IntersectionObserver(([e]) => { onScreen = e.isIntersecting; });
+    io.observe(host);
+
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const clock = new THREE.Clock();
     let appliedDark: boolean | null = null;
 
     renderer.setAnimationLoop(() => {
-      const { lines: items, online: isOnline, dark: isDark, paused: isPaused } = live.current;
       const dt = Math.min(clock.getDelta(), 0.05);
+      if (!onScreen || document.hidden) return;
+      const { lines: items, online: isOnline, dark: isDark, paused: isPaused } = live.current;
 
       if (appliedDark !== isDark) {
         appliedDark = isDark;
-        const bg = isDark ? '#0b1220' : '#e8edf3';
-        scene.background = new THREE.Color(bg);
-        scene.fog = new THREE.Fog(bg, 60, 160);
-        floorMat.color.set(isDark ? '#172334' : '#d7dee7');
-        grid.visible = !isDark;
-        hemi.intensity = isDark ? 0.92 : 1.45;
-        keyLight.intensity = isDark ? 1.75 : 2.25;
-        fillLight.intensity = isDark ? 0.42 : 0.75;
+        const color = isDark ? '#030712' : '#e8edf3';
+        bg.set(color);
+        fog.color.set(color);
+        floorMat.color.set(isDark ? '#0b1424' : '#d7dee7');
+        floorMat.roughness = isDark ? 0.32 : 0.85;
+        floorMat.metalness = isDark ? 0.35 : 0.04;
+        gridDark.visible = isDark;
+        neon.visible = neonViolet.visible = isDark;
+        rimA.visible = rimB.visible = isDark;
+        hemi.color.set(isDark ? '#7dd3fc' : '#ffffff');
+        hemi.groundColor.set(isDark ? '#0b1220' : '#64748b');
+        hemi.intensity = isDark ? 0.35 : 0.8;
+        keyLight.color.set(isDark ? '#bcd7ff' : '#fff7ec');
+        keyLight.intensity = isDark ? 1.0 : 2.4;
+        fillLight.intensity = isDark ? 0.25 : 0.6;
+        renderer.toneMappingExposure = isDark ? 1.12 : 1.05;
+        envMats.forEach((m) => (m.envMapIntensity = isDark ? 0.4 : 1));
       }
 
+      const now = Date.now();
+      const blink = Math.sin(now / 130) > 0;
       units.forEach((unit, i) => {
         const item = items[i];
         if (!item) return;
@@ -998,44 +1066,56 @@ function Line3D({ lines, online, dark, paused }: { lines: Line3DItem[]; online: 
         unit.bad = b;
         unit.flash = Math.max(0, unit.flash - dt);
         const rejecting = unit.flash > 0;
-        // status cycle time real-time: conveyor melambat saat Slow, berhenti saat Downtime / jeda
-        const sinceLast = item.stats.lastAt ? (Date.now() - item.stats.lastAt) / 1000 : 0;
+        const sinceLast = item.stats.lastAt ? (now - item.stats.lastAt) / 1000 : 0;
         const speed = classify(sinceLast);
         const pace = !isOnline || isPaused || speed === 'Downtime' ? 0 : speed === 'Slow' ? 0.35 : 1;
         if (!reduceMotion) unit.travel += dt * pace;
         const elapsed = unit.travel;
 
-        unit.slats.forEach((slat, n) => {
-          slat.position.x = -8.45 + ((n * 0.76 + elapsed * 1.55) % 15.9);
-        });
+        for (let n = 0; n < SLATS; n++) {
+          tmp.position.set(-8.45 + ((n * 0.76 + elapsed * 1.55) % 15.9), 1.57, 0);
+          tmp.rotation.set(0, 0, 0);
+          tmp.updateMatrix();
+          unit.slats.setMatrixAt(n, tmp.matrix);
+        }
+        unit.slats.instanceMatrix.needsUpdate = true;
+
         let marking = false;
-        unit.parts.forEach((part, n) => {
+        for (let n = 0; n < PARTS; n++) {
           const x = -8 + ((n * 2.2 + elapsed * 1.55) % 15.3);
-          part.g.position.set(x, 1.78, 0);
-          part.mark.visible = x > -1.2;
+          tmp.position.set(x, 1.78, 0);
+          tmp.updateMatrix();
+          unit.parts.forEach((inst, k) => inst.setMatrixAt(n, k === 4 && x <= -1.2 ? hidden : tmp.matrix));
           if (Math.abs(x + 1.18) < 0.48) marking = true;
-        });
-        unit.laser.visible = pace > 0 && marking;
-        unit.spark.visible = pace > 0 && marking;
+        }
+        unit.parts.forEach((inst) => (inst.instanceMatrix.needsUpdate = true));
+
+        const firing = pace > 0 && marking;
+        unit.laser.visible = firing;
+        unit.spark.visible = firing;
+        unit.sparkGlow.visible = firing;
+        if (firing) unit.sparkGlow.scale.setScalar(0.5 + Math.random() * 0.5);
         unit.scanBeam.visible = isOnline;
         unit.scanHead.material = isOnline ? ledGreen : ledRed;
         unit.arm.rotation.y += ((rejecting ? 0.68 : 0) - unit.arm.rotation.y) * Math.min(1, dt * 7);
-        unit.reject.g.visible = rejecting;
+        unit.reject.visible = rejecting;
         const progress = clamp01((2.5 - unit.flash) / 2);
-        unit.reject.g.position.set(3, 1.78 - 0.36 * clamp01(progress * 3) - 0.72 * clamp01((progress - 0.8) * 5), progress * 4.1);
+        unit.reject.position.set(3, 1.78 - 0.36 * clamp01(progress * 3) - 1.02 * clamp01((progress - 0.8) * 5), progress * 4.1);
+
         unit.lamps.forEach((lamp, n) => {
-          const blink = Math.sin(Date.now() / 130) > 0;
           const active = n === 0 ? isOnline && !rejecting && speed === 'Normal'
             : n === 1 ? !isOnline || speed === 'Slow'
             : (rejecting || (isOnline && speed === 'Downtime')) && blink;
-          (lamp as THREE.MeshStandardMaterial).emissiveIntensity = active ? 1.25 : 0.12;
+          lamp.m.emissiveIntensity = active ? 2.2 : 0.06;
+          lamp.m.color.copy(lamp.base).multiplyScalar(active ? 1 : 0.3);
+          (lamp.glow.material as THREE.SpriteMaterial).opacity = active ? (isDark ? 0.95 : 0.6) : 0;
         });
         unit.board.draw([
           [`${item.slot.toUpperCase()}${isOnline ? '' : ' / OFFLINE'}`, '#ffffff'],
           [`GOOD ${fmt(g)}   REJECT ${fmt(b)}`, b ? '#fca5a5' : '#86efac'],
           [`TOTAL ${fmt(h)}   YIELD ${h ? pct(g, h).toFixed(1) + '%' : '-'}`, '#fbbf24'],
           [`CT ${item.stats.lastCt ? formatCt(item.stats.lastCt) : '-'}   ${isPaused ? 'DIJEDA' : speed.toUpperCase()}`, speed === 'Downtime' ? '#fda4af' : speed === 'Slow' ? '#fcd34d' : '#5eead4'],
-        ]);
+        ], isDark);
       });
 
       controls.update();
@@ -1044,18 +1124,20 @@ function Line3D({ lines, online, dark, paused }: { lines: Line3DItem[]; online: 
 
     return () => {
       renderer.setAnimationLoop(null);
+      io.disconnect();
       observer.disconnect();
       controls.dispose();
       scene.traverse((object) => {
-        if (object instanceof THREE.Mesh) {
+        if (object instanceof THREE.Mesh || object instanceof THREE.Sprite) {
           object.geometry.dispose();
           const materials = Array.isArray(object.material) ? object.material : [object.material];
-          materials.forEach((material) => material.dispose());
-        } else if (object instanceof THREE.Sprite) {
-          object.material.map?.dispose();
-          object.material.dispose();
+          materials.forEach((m: THREE.Material) => {
+            (m as THREE.MeshStandardMaterial).map?.dispose();
+            m.dispose();
+          });
         }
       });
+      envTex.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
       if (renderer.domElement.parentElement === host) host.removeChild(renderer.domElement);
@@ -1063,21 +1145,27 @@ function Line3D({ lines, online, dark, paused }: { lines: Line3DItem[]; online: 
   }, [count]);
 
   return (
-    <div className="relative w-full h-[72vh] min-h-[520px] max-h-[900px] rounded-lg overflow-hidden bg-slate-200">
+    <div className={`relative w-full h-[72vh] min-h-[520px] max-h-[900px] rounded overflow-hidden ${dark ? 'bg-[#030712] ring-1 ring-cyan-400/30 shadow-[0_0_40px_-10px_rgba(34,211,238,0.45)]' : 'bg-slate-200'}`}>
       <div ref={hostRef} className="absolute inset-0 touch-none cursor-grab active:cursor-grabbing" />
-      <div className="absolute left-3 top-3 pointer-events-none rounded-md border border-slate-500/30 bg-slate-950/85 px-3 py-2 text-[10px] font-bold tracking-widest text-slate-100 shadow-lg">
+      {dark && (
+        <>
+          <div className="pointer-events-none absolute inset-0 shadow-[inset_0_0_120px_rgba(34,211,238,0.14)]" />
+          <span className="pointer-events-none absolute top-2 left-2 w-5 h-5 border-t-2 border-l-2 border-cyan-300/80" />
+          <span className="pointer-events-none absolute top-2 right-2 w-5 h-5 border-t-2 border-r-2 border-cyan-300/80" />
+          <span className="pointer-events-none absolute bottom-2 left-2 w-5 h-5 border-b-2 border-l-2 border-cyan-300/80" />
+          <span className="pointer-events-none absolute bottom-2 right-2 w-5 h-5 border-b-2 border-r-2 border-cyan-300/80" />
+        </>
+      )}
+      <div className={`absolute left-3 top-3 pointer-events-none rounded border px-3 py-2 text-[10px] font-bold tracking-widest shadow-lg ${dark ? 'border-cyan-400/40 bg-[#020617]/80 text-cyan-200 [text-shadow:0_0_8px_rgba(34,211,238,0.8)]' : 'border-slate-500/30 bg-slate-950/85 text-slate-100'}`}>
         INDUSTRIAL LASER MARKING LINE · 3D MODEL
       </div>
-      <button onClick={() => resetRef.current()} className="absolute bottom-3 right-3 text-xs font-bold px-3 py-2 rounded-md bg-slate-950 text-white border border-slate-500 shadow-lg hover:bg-slate-800">
+      <button onClick={() => resetRef.current()} className={`absolute bottom-3 right-3 text-xs font-bold px-3 py-2 rounded border shadow-lg ${dark ? 'bg-[#020617]/85 text-cyan-200 border-cyan-400/50 hover:bg-cyan-400/10' : 'bg-slate-950 text-white border-slate-500 hover:bg-slate-800'}`}>
         Reset Kamera
       </button>
     </div>
   );
 }
 
-/* ------------------------------------------------------------------ */
-/* Analisis produksi                                                   */
-/* ------------------------------------------------------------------ */
 type Period = 'daily' | 'weekly' | 'monthly' | 'yearly';
 const SHIFTS = [
   { name: 'Shift 1 (06-14)', hours: [6, 7, 8, 9, 10, 11, 12, 13] },
@@ -1137,10 +1225,10 @@ function buildTrend(server: Server, scope: number[], anchor: string, period: Per
 const Panel = ({ title, note, action, className = '', children }: {
   title: string; note?: string; action?: React.ReactNode; className?: string; children: React.ReactNode;
 }) => (
-  <section className={`bg-white rounded-xl shadow-sm border border-slate-200 p-4 min-w-0 ${className}`}>
+  <section className={`bg-white rounded shadow-sm border border-slate-200 p-4 min-w-0 ${className}`}>
     <div className="flex flex-wrap justify-between items-center gap-2 border-b border-slate-200 pb-2 mb-3">
       <div>
-        <h3 className="text-xs font-black uppercase tracking-wider text-indigo-700">{title}</h3>
+        <h3 className="text-xs font-bold uppercase tracking-wider text-teal-700">{title}</h3>
         {note && <p className="text-[10px] text-slate-500 mt-0.5">{note}</p>}
       </div>
       {action}
@@ -1150,9 +1238,9 @@ const Panel = ({ title, note, action, className = '', children }: {
 );
 
 const Kpi = ({ label, value, sub, color }: { label: string; value: string; sub: string; color?: string }) => (
-  <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-3">
-    <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">{label}</p>
-    <p className="text-2xl font-black font-mono text-slate-800 mt-1" style={color ? { color } : undefined}>{value}</p>
+  <div className="bg-white rounded shadow-sm border border-slate-200 p-3">
+    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{label}</p>
+    <p className="text-2xl font-bold font-mono text-slate-800 mt-1" style={color ? { color } : undefined}>{value}</p>
     <p className="text-[10px] text-slate-500 mt-1">{sub}</p>
   </div>
 );
@@ -1185,7 +1273,6 @@ function Analysis({
   const stops = STOPS.map((name, i) => ({ name, value: Number((total.stops[i] / 60).toFixed(1)) }))
     .filter((s) => s.value > 0).sort((a, b) => b.value - a.value);
 
-  // Detail per part (log): grafik cycle time + alert
   const log = server.log();
   const cycles: { time: string; ct: number; color: string }[] = [];
   const alerts: Row[] = [];
@@ -1207,18 +1294,18 @@ function Analysis({
   const rank = SLOTS.map((name, i) => ({ name, i, b: perLine[i], m: metrics(perLine[i]) }));
   const worst = rank.filter((r) => r.b.total).sort((a, b) => a.m.oee - b.m.oee)[0]?.name;
 
-  const axis = dark ? '#94a3b8' : '#64748b';
-  const grid = dark ? '#2b3750' : '#e2e8f0';
+  const axis = dark ? '#7dd3fc' : '#64748b';
+  const grid = dark ? '#12263d' : '#e2e8f0';
   const tooltip = {
-    contentStyle: { backgroundColor: dark ? '#0f172a' : '#fff', borderColor: grid, borderRadius: 6, fontSize: 11 },
-    cursor: { fill: dark ? '#1e293b' : '#f1f5f9' },
+    contentStyle: { backgroundColor: dark ? '#050c18' : '#fff', color: dark ? '#cffafe' : '#0f172a', borderColor: grid, borderRadius: 6, fontSize: 11 },
+    cursor: { fill: dark ? '#0b1d33' : '#f1f5f9' },
   };
   const empty = (text: string) => <div className="h-full flex items-center justify-center text-center text-xs text-slate-500 px-4">{text}</div>;
   const oeeColor = m.oee >= TARGET_OEE ? '#0d9488' : m.oee >= 0.6 ? '#d97706' : '#e11d48';
 
   return (
-    <div className="w-full max-w-[1900px] mx-auto mt-4 flex flex-col gap-4">
-      <h2 className="text-sm font-black uppercase tracking-wider text-slate-700">Analisis Produksi : {scopeName} · {periodName}</h2>
+    <div className="w-full max-w-[1900px] mx-auto flex flex-col gap-4">
+      <h2 className="text-sm font-bold uppercase tracking-wider text-slate-700">Analisis Produksi : {scopeName} · {periodName}</h2>
 
       <div className="grid grid-cols-2 md:grid-cols-3 2xl:grid-cols-6 gap-3">
         <Kpi label="OEE" value={p1(m.oee)} color={oeeColor} sub={`A ${p1(m.availability)} · P ${p1(m.performance)} · Q ${p1(m.quality)}`} />
@@ -1261,7 +1348,7 @@ function Analysis({
               <XAxis dataKey="label" stroke={axis} fontSize={10} />
               <YAxis stroke={axis} fontSize={10} width={60} domain={[(min: number) => Math.max(0, Math.floor(min - 1)), (max: number) => Math.ceil(max + 1)]} tickFormatter={(v) => Number(v).toFixed(1)} />
               <Tooltip {...tooltip} />
-              <Line dataKey="ct" name="CT rata-rata (s)" stroke="#6366f1" strokeWidth={2} isAnimationActive={false} />
+              <Line dataKey="ct" name="CT rata-rata (s)" stroke="#0d9488" strokeWidth={2} isAnimationActive={false} />
             </LineChart>
           </ResponsiveContainer>
         </div>
@@ -1296,7 +1383,7 @@ function Analysis({
         <Panel title="Cycle Time Alerts" note="50 alert terbaru">
           <div className="h-[280px] overflow-y-auto space-y-2 pr-1">
             {alerts.length ? alerts.map((a) => (
-              <div key={a.Barcode} className="flex gap-2 items-start bg-slate-50 border border-slate-200 rounded-md p-2">
+              <div key={a.Barcode} className="flex gap-2 items-start bg-slate-50 border border-slate-200 rounded p-2">
                 <span className="w-2 h-2 rounded-full mt-1 shrink-0" style={{ backgroundColor: SPEED_COLOR[classify(a.CycleTime)] }} />
                 <div className="flex-1">
                   <p className="text-[11px] font-bold text-slate-700">
@@ -1342,7 +1429,7 @@ function Analysis({
             <tbody>
               {rank.map((r) => (
                 <tr key={r.name} onClick={() => setSelectedSlot(r.name)}
-                  className={`border-t border-slate-200 cursor-pointer ${r.name === worst ? 'bg-rose-50 text-rose-700' : ''} ${r.name === selectedSlot ? 'font-black' : ''}`}>
+                  className={`border-t border-slate-200 cursor-pointer ${r.name === worst ? 'bg-rose-50 text-rose-700' : ''} ${r.name === selectedSlot ? 'font-bold' : ''}`}>
                   <td className="px-2 py-1.5">{r.name}</td>
                   <td className="px-2">{fmt(r.b.total)}</td>
                   <td className="px-2">{pct(r.b.bad, r.b.total).toFixed(2)}%</td>
@@ -1393,11 +1480,346 @@ function Analysis({
   );
 }
 
-/* ------------------------------------------------------------------ */
-/* Halaman utama                                                       */
-/* ------------------------------------------------------------------ */
+interface AiSummaryProps {
+  dark: boolean;
+  pageKey: string;
+  pageName: string;
+  getSnapshot: () => string;
+}
+
+const AI_STEPS = [
+  { title: "Langkah 1 dari 3", text: "Klik tombol AI Summary untuk meminta ringkasan kondisi halaman ini." },
+  { title: "Langkah 2 dari 3", text: "Baca ringkasan yang muncul: kondisi saat ini, anomali atau risiko, dan rekomendasi tindakan." },
+  { title: "Langkah 3 dari 3", text: "Klik tombol close (X) untuk menutup ringkasan." },
+];
+
+const aiInline = (text: string) =>
+  text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
+    part.startsWith("**") && part.endsWith("**") && part.length > 4 ? (
+      <strong key={i}>{part.slice(2, -2)}</strong>
+    ) : (
+      <React.Fragment key={i}>{part}</React.Fragment>
+    )
+  );
+
+const renderAiMarkdown = (src: string) => {
+  const lines = src.split("\n");
+  const out: React.ReactNode[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i].trim();
+    if (!line) {
+      i++;
+      continue;
+    }
+    if (line.startsWith("|")) {
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i].trim().startsWith("|")) {
+        const cells = lines[i].trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+        if (!cells.every((c) => /^:?-{2,}:?$/.test(c))) rows.push(cells);
+        i++;
+      }
+      out.push(
+        <div key={out.length} className="overflow-x-auto">
+          <table className="w-full text-[11px] border-collapse">
+            <tbody>
+              {rows.map((r, ri) => (
+                <tr key={ri} className="border-t border-slate-500/20">
+                  {r.map((c, ci) =>
+                    ri === 0 ? (
+                      <th key={ci} className="text-left font-bold px-2 py-1">{aiInline(c)}</th>
+                    ) : (
+                      <td key={ci} className="px-2 py-1">{aiInline(c)}</td>
+                    )
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      continue;
+    }
+    if (/^[-*•]\s+/.test(line)) {
+      const items: string[] = [];
+      while (i < lines.length && /^[-*•]\s+/.test(lines[i].trim())) {
+        items.push(lines[i].trim().replace(/^[-*•]\s+/, ""));
+        i++;
+      }
+      out.push(
+        <ul key={out.length} className="space-y-1 list-disc pl-4">
+          {items.map((t, k) => (
+            <li key={k}>{aiInline(t)}</li>
+          ))}
+        </ul>
+      );
+      continue;
+    }
+    if (/^#{1,4}\s+/.test(line)) {
+      out.push(
+        <p key={out.length} className="font-bold uppercase tracking-wider text-[11px] pt-1">
+          {aiInline(line.replace(/^#{1,4}\s+/, ""))}
+        </p>
+      );
+      i++;
+      continue;
+    }
+    out.push(<p key={out.length}>{aiInline(line)}</p>);
+    i++;
+  }
+  return out;
+};
+
+function AiSummary({ dark, pageKey, pageName, getSnapshot }: AiSummaryProps) {
+  const storageKey = `ai-guide-${pageKey}`;
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [reply, setReply] = useState("");
+  const [error, setError] = useState("");
+  const [step, setStep] = useState(-1);
+  const [rect, setRect] = useState<DOMRect | null>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const ui = dark
+    ? {
+        panel: "bg-[#07111f]/95 border-cyan-400/30 text-cyan-50 backdrop-blur-md shadow-[0_0_0_1px_rgba(34,211,238,0.08),0_16px_48px_-12px_rgba(34,211,238,0.45)]",
+        divider: "border-cyan-400/20",
+        accent: "text-cyan-300",
+        muted: "text-slate-400",
+        btn: "bg-cyan-400/20 text-cyan-100 border-cyan-400/60 shadow-[0_0_16px_rgba(34,211,238,0.35)] hover:bg-cyan-400/30",
+        ghost: "bg-[#050c18] border-cyan-400/30 text-cyan-100 hover:border-cyan-300",
+        bar: "bg-cyan-400/15",
+        tip: "bg-[#07111f] border-cyan-400/50 text-cyan-50 shadow-[0_0_28px_rgba(34,211,238,0.4)]",
+        ring: "#22d3ee",
+        dim: 0.72,
+      }
+    : {
+        panel: "bg-white border-slate-200 text-slate-800 shadow-[0_16px_40px_-16px_rgba(15,23,42,0.35)]",
+        divider: "border-slate-200",
+        accent: "text-teal-700",
+        muted: "text-slate-500",
+        btn: "bg-teal-600 text-white border-teal-600 hover:bg-teal-700",
+        ghost: "bg-white border-slate-300 text-slate-700 hover:border-teal-500",
+        bar: "bg-slate-200",
+        tip: "bg-white border-teal-500 text-slate-800 shadow-xl",
+        ring: "#0d9488",
+        dim: 0.55,
+      };
+
+  useEffect(() => {
+    try {
+      if (!localStorage.getItem(storageKey)) setStep(0);
+    } catch {
+      setStep(0);
+    }
+  }, [storageKey]);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  useEffect(() => {
+    if (step < 0) return;
+    const target = () => (step === 0 ? btnRef.current : step === 1 ? bodyRef.current : closeRef.current);
+    const update = () => setRect(target()?.getBoundingClientRect() ?? null);
+    update();
+    const id = setInterval(update, 150);
+    window.addEventListener("resize", update);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener("resize", update);
+    };
+  }, [step]);
+
+  const finishGuide = useCallback(() => {
+    setStep(-1);
+    setRect(null);
+    try {
+      localStorage.setItem(storageKey, "1");
+    } catch {}
+  }, [storageKey]);
+
+  const run = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setLoading(true);
+    setError("");
+    setReply("");
+    try {
+      const res = await fetch("/api/chatbot", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider: "appverse",
+          messages: [
+            {
+              role: "user",
+              content:
+                "Buat AI Summary halaman ini dalam Bahasa Indonesia berdasarkan isi halaman. Format tiga bagian: Kondisi saat ini, Anomali atau risiko, Rekomendasi tindakan. Maksimal 150 kata, gunakan bullet singkat dan bold untuk angka penting.",
+            },
+          ],
+          pageContext: {
+            url: window.location.pathname,
+            title: pageName,
+            content: getSnapshot(),
+            headings: [pageName],
+            components: ["AI Summary"],
+          },
+        }),
+        signal: controller.signal,
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.reply) throw new Error(json.error || "Gagal membuat ringkasan.");
+      setReply(json.reply);
+    } catch (e) {
+      if (controller.signal.aborted) return;
+      setError(e instanceof Error ? e.message : "Gagal membuat ringkasan.");
+    } finally {
+      if (abortRef.current === controller) setLoading(false);
+    }
+  }, [getSnapshot, pageName]);
+
+  const openPanel = () => {
+    setOpen(true);
+    if (step === 0) setStep(1);
+    run();
+  };
+
+  const closePanel = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setLoading(false);
+    setOpen(false);
+    if (step >= 0) finishGuide();
+  };
+
+  const replay = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setLoading(false);
+    setOpen(false);
+    setStep(0);
+  };
+
+  const sparkle = (
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="w-3.5 h-3.5" aria-hidden="true">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z" />
+    </svg>
+  );
+
+  return (
+    <>
+      <div className="flex items-center gap-1.5">
+        <button
+          ref={btnRef}
+          onClick={openPanel}
+          className={`inline-flex items-center gap-1.5 border rounded px-3 py-2 text-xs font-bold font-mono uppercase tracking-wider transition-colors ${ui.btn}`}
+        >
+          {sparkle}
+          AI Summary
+        </button>
+        <button
+          onClick={replay}
+          title="Ulangi panduan"
+          aria-label="Ulangi panduan"
+          className={`border rounded w-8 h-8 text-xs font-bold font-mono transition-colors ${ui.ghost}`}
+        >
+          ?
+        </button>
+      </div>
+
+      {open && (
+        <div className={`fixed z-[60] top-16 right-3 left-3 sm:left-auto sm:w-[420px] max-h-[70vh] flex flex-col border rounded ${ui.panel}`}>
+          <div className={`flex items-center justify-between gap-2 px-4 py-3 border-b ${ui.divider}`}>
+            <h3 className={`text-xs font-bold uppercase tracking-wider font-mono truncate ${ui.accent}`}>AI Summary · {pageName}</h3>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                onClick={run}
+                disabled={loading}
+                title="Muat ulang"
+                aria-label="Muat ulang ringkasan"
+                className={`border rounded w-7 h-7 text-xs font-mono transition-colors disabled:opacity-40 ${ui.ghost}`}
+              >
+                ↻
+              </button>
+              <button
+                ref={closeRef}
+                onClick={closePanel}
+                title="Tutup"
+                aria-label="Tutup ringkasan"
+                className={`border rounded w-7 h-7 text-xs font-bold font-mono transition-colors ${ui.ghost}`}
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+          <div ref={bodyRef} className="p-4 overflow-y-auto min-h-[120px] text-xs leading-relaxed space-y-2 font-mono">
+            {loading && (
+              <div className="space-y-2 animate-pulse" aria-live="polite">
+                <div className={`h-3 rounded w-3/4 ${ui.bar}`} />
+                <div className={`h-3 rounded w-full ${ui.bar}`} />
+                <div className={`h-3 rounded w-5/6 ${ui.bar}`} />
+                <p className={`text-[10px] pt-1 ${ui.muted}`}>Menyusun ringkasan...</p>
+              </div>
+            )}
+            {!loading && error && (
+              <div className="space-y-2">
+                <p className="text-rose-500 font-bold">{error}</p>
+                <button onClick={run} className={`border rounded px-3 py-1.5 text-[11px] font-bold font-mono ${ui.ghost}`}>
+                  Coba lagi
+                </button>
+              </div>
+            )}
+            {!loading && !error && reply && renderAiMarkdown(reply)}
+          </div>
+        </div>
+      )}
+
+      {step >= 0 && rect && (
+        <div
+          className="pointer-events-none fixed z-[70] rounded transition-all duration-200"
+          style={{
+            top: rect.top - 6,
+            left: rect.left - 6,
+            width: rect.width + 12,
+            height: rect.height + 12,
+            boxShadow: `0 0 0 9999px rgba(2,6,23,${ui.dim}), 0 0 0 2px ${ui.ring}`,
+          }}
+        />
+      )}
+
+      {step >= 0 && (
+        <div
+          role="dialog"
+          aria-label="Panduan AI Summary"
+          className={`fixed z-[80] bottom-4 left-1/2 -translate-x-1/2 w-[min(92vw,380px)] border rounded p-4 font-mono ${ui.tip}`}
+        >
+          <p className={`text-[10px] font-bold uppercase tracking-wider ${ui.accent}`}>{AI_STEPS[step].title}</p>
+          <p className="text-xs mt-1.5 leading-relaxed">{AI_STEPS[step].text}</p>
+          <div className="flex items-center justify-between gap-3 mt-3">
+            <button onClick={finishGuide} className={`text-[10px] font-bold uppercase tracking-wider ${ui.muted} hover:underline`}>
+              Lewati panduan
+            </button>
+            {step === 1 && (
+              <button
+                onClick={() => setStep(2)}
+                disabled={loading}
+                className={`border rounded px-3 py-1.5 text-[11px] font-bold disabled:opacity-50 ${ui.btn}`}
+              >
+                {loading ? "Menunggu ringkasan..." : "Lanjut"}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 export default function HMIDashboard() {
-  const [now, setNow] = useState(0); // waktu sync terakhir
+  const [now, setNow] = useState(0);
   const [period, setPeriod] = useState<Period>('daily');
   const [isOnline, setIsOnline] = useState(true);
   const [lastUpdate, setLastUpdate] = useState('');
@@ -1405,7 +1827,6 @@ export default function HMIDashboard() {
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Kontrol simulasi
   const [simPaused, setSimPaused] = useState(false);
   const [simOffline, setSimOffline] = useState(false);
 
@@ -1425,7 +1846,6 @@ export default function HMIDashboard() {
     SLOTS.reduce((acc, slot) => ({ ...acc, [slot]: true }), {})
   );
 
-  // "Server" palsu: hidup di memori
   const serverRef = useRef<Server | null>(null);
   if (!serverRef.current) serverRef.current = createFakeServer();
   const server = serverRef.current;
@@ -1489,7 +1909,6 @@ export default function HMIDashboard() {
     setSelectedSlot(SLOTS[(i + dir + SLOTS.length) % SLOTS.length]);
   };
 
-  // Export Excel: sheet Ringkasan (sesuai filter tanggal), Per Tanggal, dan Data Barcode (log lengkap)
   const exportExcel = async () => {
     setExporting(true);
     setError(null);
@@ -1513,7 +1932,6 @@ export default function HMIDashboard() {
         return ws;
       };
 
-      // 1) Ringkasan per line
       const all = emptyBucket();
       const summary = SLOTS.map((slot, i) => {
         const b = scopeDates.reduce((acc, d) => addInto(acc, server.day(i, d)), emptyBucket());
@@ -1523,12 +1941,10 @@ export default function HMIDashboard() {
       summary.push({ Line: 'SEMUA LINE', Tanggal: label, ...row(all) });
       const wsSum = sheet(summary);
 
-      // 2) Per tanggal (90 hari terakhir)
       const perDate = SLOTS.flatMap((slot, i) =>
         lastDates(HISTORY_DAYS).map((d) => ({ Line: slot, Tanggal: d, ...row(server.day(i, d)) })).filter((r) => r.Total > 0));
       const wsDate = sheet(perDate);
 
-      // 3) Trend per jam pada tanggal terpilih
       const day = filterDate || todayStr();
       const hourly = SLOTS.flatMap((slot, i) =>
         HOURS.map((h) => ({
@@ -1537,13 +1953,11 @@ export default function HMIDashboard() {
         })).filter((r) => r.Total > 0));
       const wsHour = sheet(hourly);
 
-      // 4) Pareto reject & downtime
       const wsPareto = sheet([
         ...DEFECTS.map((name, i) => ({ Kategori: 'Reject (pcs)', Penyebab: name, Nilai: all.defects[i] })),
         ...STOPS.map((name, i) => ({ Kategori: 'Downtime (menit)', Penyebab: name, Nilai: r2(all.stops[i] / 60) })),
       ], 24);
 
-      // 5) Log barcode (detail per part: 2 jam terakhir + live)
       const raw = server.log()
         .filter((r) => !filterDate || r.Date === filterDate)
         .map((r, i) => ({
@@ -1574,55 +1988,77 @@ export default function HMIDashboard() {
     }
   };
 
+  const getSnapshot = () => {
+    const scope = viewMode === 'single' ? [SLOTS.indexOf(selectedSlot)] : SLOTS.map((_, i) => i);
+    const total = scope.reduce(
+      (acc, i) => addInto(acc, dates.reduce((a, d) => addInto(a, server.day(i, d)), emptyBucket())),
+      emptyBucket()
+    );
+    const m = metrics(total);
+    const perLine = SLOTS.map((slot) => {
+      const s = statsBySlot[slot];
+      return `${slot}: total ${s.h}, good ${s.g}, reject ${s.b}, yield ${s.h ? pct(s.g, s.h).toFixed(1) : '0.0'}%, CT terakhir ${s.lastCt ? formatCt(s.lastCt) : '-'}, status ${s.speed}`;
+    });
+    return [
+      `Periode: ${filterDate || `${HISTORY_DAYS} hari terakhir`}`,
+      `Cakupan: ${viewMode === 'single' ? selectedSlot : 'Semua line'}`,
+      `Koneksi: ${isOnline ? 'online' : 'offline'}${simPaused ? ', simulasi dijeda' : ''}`,
+      `OEE ${p1(m.oee)} (target ${TARGET_OEE * 100}%), availability ${p1(m.availability)}, performance ${p1(m.performance)}, quality ${p1(m.quality)}`,
+      `Output ${total.total} pcs, good ${total.good}, reject ${total.bad} (${total.total ? pct(total.bad, total.total).toFixed(2) : '0.00'}%)`,
+      `CT rata-rata ${m.avgCt.toFixed(2)} detik, cycle slow ${total.slow}`,
+      `Downtime ${formatDuration(total.downSec)} sebanyak ${total.down}x, MTTR ${formatDuration(m.mttr)}, MTBF ${formatDuration(m.mtbf)}`,
+      `Defect: ${DEFECTS.map((n, i) => `${n}=${total.defects[i]}`).join(', ')}`,
+      `Penyebab stop: ${STOPS.map((n, i) => `${n}=${(total.stops[i] / 60).toFixed(1)} menit`).join(', ')}`,
+      ...perLine,
+    ].join('\n');
+  };
+
   const cur = statsBySlot[selectedSlot];
 
   return (
-    <div data-theme={dark ? 'dark' : 'light'} className="lm min-h-screen bg-slate-100 text-slate-800 font-sans p-4 sm:p-6 overflow-x-hidden flex flex-col">
+    <div data-theme={dark ? 'dark' : 'light'} className="lm min-h-screen bg-slate-50 text-slate-900 font-mono antialiased selection:bg-teal-500/20 p-4 md:p-6 overflow-x-hidden flex flex-col gap-6">
       <style dangerouslySetInnerHTML={{ __html: CSS }} />
 
-      {/* HEADER DASHBOARD */}
-      <header className="flex flex-col lg:flex-row justify-between items-start lg:items-center bg-white p-4 rounded-xl shadow-sm border border-slate-200 mb-4 gap-4">
+      <header className="flex flex-col lg:flex-row justify-between items-start lg:items-center bg-white px-6 py-4 rounded shadow-sm border border-slate-200 gap-4">
         <div>
-          <h1 className="text-2xl font-black text-indigo-700 tracking-wide">LASER MARKER HMI</h1>
-          <p className="text-xs text-slate-500 mt-0.5 font-medium">PRODUCTION FLOW MONITORING SYSTEM</p>
+          <h1 className="text-sm font-sans font-bold tracking-wider text-slate-800 uppercase">Laser Marker <span className="text-teal-700">HMI</span></h1>
+          <p className="text-xs text-slate-500 mt-0.5">Production flow monitoring system</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {/* Kontrol simulasi */}
-          <div role="group" aria-label="Kontrol simulasi" className="flex items-center gap-1 bg-amber-50 border border-amber-200 rounded-lg p-0.5">
-            <button onClick={togglePause} aria-pressed={simPaused} className="text-xs font-bold px-3 py-1.5 rounded-md text-amber-700 hover:bg-amber-100 transition-colors">
+          <div role="group" aria-label="Kontrol simulasi" className="flex items-center gap-1 bg-amber-50 border border-amber-200 rounded p-0.5">
+            <button onClick={togglePause} aria-pressed={simPaused} className="text-xs font-bold px-3 py-1.5 rounded text-amber-700 hover:bg-amber-100 transition-colors">
               {simPaused ? '▶ Lanjut' : '⏸ Jeda'}
             </button>
-            <button onClick={() => setSimOffline((v) => !v)} aria-pressed={simOffline} className="text-xs font-bold px-3 py-1.5 rounded-md text-amber-700 hover:bg-amber-100 transition-colors">
+            <button onClick={() => setSimOffline((v) => !v)} aria-pressed={simOffline} className="text-xs font-bold px-3 py-1.5 rounded text-amber-700 hover:bg-amber-100 transition-colors">
               {simOffline ? 'Sambungkan' : 'Putus Koneksi'}
             </button>
-            <button onClick={resetSim} className="text-xs font-bold px-3 py-1.5 rounded-md text-amber-700 hover:bg-amber-100 transition-colors">
+            <button onClick={resetSim} className="text-xs font-bold px-3 py-1.5 rounded text-amber-700 hover:bg-amber-100 transition-colors">
               Reset Data
             </button>
           </div>
 
-          {/* 3D / 2D dan tema */}
-          <div role="group" aria-label="Jenis tampilan" className="flex bg-slate-100 border border-slate-200 rounded-lg p-0.5">
+          <div role="group" aria-label="Jenis tampilan" className="flex bg-slate-100 border border-slate-200 rounded p-0.5">
             {(['3d', '2d'] as const).map((m) => (
               <button key={m} onClick={() => setRenderMode(m)} aria-pressed={renderMode === m}
-                className={`text-xs font-bold px-3 py-1.5 rounded-md ${renderMode === m ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600'}`}>
+                className={`text-xs font-bold px-3 py-1.5 rounded ${renderMode === m ? 'bg-teal-600 text-white shadow-sm' : 'text-slate-600'}`}>
                 {m.toUpperCase()}
               </button>
             ))}
           </div>
-          <button onClick={toggleTheme} className="text-xs font-bold px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 text-slate-700">
+          <AiSummary dark={dark} pageKey="hmi-barcode" pageName="Laser Marker HMI" getSnapshot={getSnapshot} />
+          <button onClick={toggleTheme} className="text-xs font-bold px-3 py-2 rounded border border-slate-200 bg-slate-50 text-slate-700">
             {dark ? '☀ Tema terang' : '🌙 Tema gelap'}
           </button>
 
-          {/* Pilihan mode tampilan */}
-          <div role="group" aria-label="Mode tampilan" className="flex bg-slate-100 border border-slate-200 rounded-lg p-0.5">
+          <div role="group" aria-label="Mode tampilan" className="flex bg-slate-100 border border-slate-200 rounded p-0.5">
             {([['all', 'Semua Line'], ['single', 'Satu Line']] as const).map(([key, label]) => (
               <button
                 key={key}
                 onClick={() => setViewMode(key)}
                 aria-pressed={viewMode === key}
-                className={`text-xs font-bold px-3 py-1.5 rounded-md transition-colors ${
-                  viewMode === key ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-indigo-700'
+                className={`text-xs font-bold px-3 py-1.5 rounded transition-colors ${
+                  viewMode === key ? 'bg-teal-600 text-white shadow-sm' : 'text-slate-600 hover:text-teal-700'
                 }`}
               >
                 {label}
@@ -1630,15 +2066,14 @@ export default function HMIDashboard() {
             ))}
           </div>
 
-          {/* Filter Tanggal */}
-          <div className="flex items-center gap-2 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200">
+          <div className="flex items-center gap-2 bg-slate-50 px-3 py-1.5 rounded border border-slate-200">
             <label htmlFor="filter-date" className="text-xs font-bold text-slate-600">Filter Tanggal:</label>
             <input
               id="filter-date"
               type="date"
               value={filterDate}
               onChange={(e) => setFilterDate(e.target.value)}
-              className="text-xs border border-slate-300 rounded px-2 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
+              className="text-xs border border-slate-300 rounded px-2 py-1 focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
             />
             {filterDate && (
               <button onClick={() => setFilterDate('')} title="Tampilkan data semua tanggal" className="text-[10px] font-bold text-rose-500 hover:text-rose-700">
@@ -1647,11 +2082,10 @@ export default function HMIDashboard() {
             )}
           </div>
 
-          {/* Export Excel */}
           <button
             onClick={exportExcel}
             disabled={exporting}
-            className="flex items-center gap-1.5 px-3 py-2 bg-emerald-600 text-white rounded-lg text-xs font-bold hover:bg-emerald-700 transition-colors shadow-sm disabled:opacity-50"
+            className="flex items-center gap-1.5 px-3 py-2 bg-emerald-600 text-white rounded text-xs font-bold hover:bg-emerald-700 transition-colors shadow-sm disabled:opacity-50"
           >
             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M12 4v12m0 0l-4-4m4 4l4-4" />
@@ -1659,7 +2093,6 @@ export default function HMIDashboard() {
             {exporting ? 'Mengekspor...' : 'Export Excel'}
           </button>
 
-          {/* Status Sistem */}
           <div className="flex flex-col items-end">
             <div className="flex items-center gap-2">
               <span className="text-[10px] font-bold text-slate-500 tracking-wider">STATUS:</span>
@@ -1677,10 +2110,9 @@ export default function HMIDashboard() {
       </header>
 
       {error && (
-        <div className="mb-4 bg-rose-50 border border-rose-200 rounded-xl p-3 text-sm text-rose-700">{error}</div>
+        <div className="bg-rose-50 border border-rose-200 rounded p-3 text-sm text-rose-700">{error}</div>
       )}
 
-      {/* MODE A: SEMUA LINE */}
       {viewMode === 'all' && renderMode === '2d' && (
         <div className="flex-1 grid grid-cols-1 xl:grid-cols-2 gap-4 w-full max-w-[1600px] mx-auto content-start">
           {SLOTS.map((slot) => (
@@ -1690,11 +2122,11 @@ export default function HMIDashboard() {
       )}
 
       {viewMode === 'all' && renderMode === '3d' && (
-        <div className="w-full max-w-[1900px] mx-auto bg-white rounded-xl shadow-sm border border-slate-200 p-3">
+        <div className="w-full max-w-[1900px] mx-auto bg-white rounded shadow-sm border border-slate-200 p-3">
           <div className="flex flex-wrap gap-2 mb-3">
             {SLOTS.map((slot) => (
               <button key={slot} onClick={() => toggleLine(slot)} aria-pressed={visibleLines[slot]}
-                className={`flex items-center gap-1 text-xs font-bold px-3 py-1.5 rounded-md border ${visibleLines[slot] ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-slate-100 text-slate-500 border-slate-200'}`}>
+                className={`flex items-center gap-1 text-xs font-bold px-3 py-1.5 rounded border ${visibleLines[slot] ? 'bg-teal-50 text-teal-700 border-teal-200' : 'bg-slate-100 text-slate-500 border-slate-200'}`}>
                 <EyeIcon off={!visibleLines[slot]} /> {slot}
               </button>
             ))}
@@ -1707,25 +2139,24 @@ export default function HMIDashboard() {
         </div>
       )}
 
-      {/* MODE B: SATU LINE (FULLWIDE) */}
       {viewMode === 'single' && (
         <div className="flex-1 w-full max-w-[1900px] mx-auto flex flex-col">
-          <div className="flex-1 bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
+          <div className="flex-1 bg-white rounded shadow-sm border border-slate-200 overflow-hidden flex flex-col">
             <div className="bg-slate-50 border-b border-slate-200 p-3 sm:p-4 flex flex-wrap justify-between items-center gap-3">
               <div className="flex items-center gap-2">
-                <button onClick={() => stepSlot(-1)} aria-label="Slot sebelumnya" className="w-8 h-8 rounded-md border border-slate-300 bg-white text-slate-600 hover:bg-indigo-50 hover:text-indigo-700 font-bold">‹</button>
+                <button onClick={() => stepSlot(-1)} aria-label="Slot sebelumnya" className="w-8 h-8 rounded border border-slate-300 bg-white text-slate-600 hover:bg-teal-50 hover:text-teal-700 font-bold">‹</button>
                 <label htmlFor="slot-select" className="sr-only">Pilih Slot Name</label>
                 <select
                   id="slot-select"
                   value={selectedSlot}
                   onChange={(e) => setSelectedSlot(e.target.value)}
-                  className="text-base font-black text-slate-800 uppercase border border-slate-300 rounded-md px-3 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="text-sm font-bold text-slate-800 uppercase border border-slate-300 rounded px-3 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
                 >
                   {SLOTS.map((s) => (
                     <option key={s} value={s}>{s}</option>
                   ))}
                 </select>
-                <button onClick={() => stepSlot(1)} aria-label="Slot berikutnya" className="w-8 h-8 rounded-md border border-slate-300 bg-white text-slate-600 hover:bg-indigo-50 hover:text-indigo-700 font-bold">›</button>
+                <button onClick={() => stepSlot(1)} aria-label="Slot berikutnya" className="w-8 h-8 rounded border border-slate-300 bg-white text-slate-600 hover:bg-teal-50 hover:text-teal-700 font-bold">›</button>
               </div>
               <div className="flex flex-col items-end gap-1">
                 <Chips total={cur.h} good={cur.g} bad={cur.b} />

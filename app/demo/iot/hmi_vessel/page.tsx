@@ -4,11 +4,11 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { RefreshCw, Download, RotateCcw, Compass, Pause, Play, X, Sun, Moon } from 'lucide-react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { Barlow_Semi_Condensed } from 'next/font/google';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
-const font = Barlow_Semi_Condensed({ subsets: ['latin'], weight: ['400', '600', '700'] });
 const BTN =
-  'inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-semibold bg-[var(--btn)] text-[var(--ink)] border border-[var(--line)] rounded-sm hover:bg-[var(--btnh)] disabled:opacity-50';
+  'inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold font-mono transition-colors bg-[var(--btn)] text-[var(--ink)] border border-[var(--line)] rounded shadow-sm hover:bg-[var(--btnh)] disabled:opacity-50';
 
 interface IoTRecord {
   id: string | number;
@@ -19,17 +19,9 @@ interface IoTRecord {
 
 type ViewMode = '2d' | '3d';
 
-/* ------------------------------------------------------------------ */
-/* SIMULASI SERVER                                                     */
-/* Menggantikan fetch('/api/iot_esp'). Data disimpan di memori         */
-/* (useRef), jadi otomatis RESET saat halaman di-refresh.              */
-/* Tiap tick server menghasilkan 3 record: pressure, temperature, flow */
-/* dengan pola random walk supaya nilainya bergerak halus & realistis. */
-/* ------------------------------------------------------------------ */
 const TICK_MS = 3000;
 const MAX_RECORDS = 10000;
 
-// Rentang instrumen (sama dengan skala 4-20 mA di diagram)
 const RANGE = { pressure: 150, temperature: 100, flow: 1200 } as const;
 const UNIT = { pressure: 'psi', temperature: '°C', flow: 'L/m' } as const;
 type SensorKey = keyof typeof RANGE;
@@ -68,7 +60,6 @@ function createFakeServer() {
   };
 }
 
-// Konversi nilai ke sinyal 4-20 mA: ((Value / MaxRange) * 16) + 4
 const toMA = (value: number, maxRange: number) => (value === 0 ? 0 : (value / maxRange) * 16 + 4);
 const calculateMA = (value: number, maxRange: number) => toMA(value, maxRange).toFixed(2);
 const toPercent = (value: number, maxRange: number) =>
@@ -96,7 +87,60 @@ const alarmOf = (k: SensorKey, v: number) => (v > LIMIT[k].hi ? 'HI' : v < LIMIT
 const levelOf = (v: Values) =>
   clamp((v.pressure / RANGE.pressure) * 0.65 + (v.flow / RANGE.flow) * 0.25, 0.15, 0.85);
 
-/* ------------------------------ 3D (three.js) ------------------------------ */
+const makeCanvasTexture = (size: number, draw: (g: CanvasRenderingContext2D, s: number) => void) => {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  draw(canvas.getContext('2d')!, size);
+  return new THREE.CanvasTexture(canvas);
+};
+
+const concreteTexture = () => {
+  const t = makeCanvasTexture(512, (g, s) => {
+    g.fillStyle = '#d4d4d4';
+    g.fillRect(0, 0, s, s);
+    const img = g.getImageData(0, 0, s, s);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const n = (Math.random() - 0.5) * 26;
+      img.data[i] += n;
+      img.data[i + 1] += n;
+      img.data[i + 2] += n;
+    }
+    g.putImageData(img, 0, 0);
+    g.strokeStyle = 'rgba(0,0,0,0.2)';
+    g.lineWidth = 3;
+    [0, s].forEach((v) => {
+      g.beginPath(); g.moveTo(v, 0); g.lineTo(v, s); g.stroke();
+      g.beginPath(); g.moveTo(0, v); g.lineTo(s, v); g.stroke();
+    });
+  });
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+};
+
+const gratingTexture = () => {
+  const t = makeCanvasTexture(64, (g, s) => {
+    g.clearRect(0, 0, s, s);
+    g.fillStyle = '#ffffff';
+    for (let i = 0; i < s; i += 8) g.fillRect(i, 0, 3, s);
+    for (let i = 0; i < s; i += 32) g.fillRect(0, i, s, 3);
+  });
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(24, 3);
+  return t;
+};
+
+const glowSprite = () =>
+  makeCanvasTexture(64, (g, s) => {
+    const r = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+    r.addColorStop(0, 'rgba(255,255,255,1)');
+    r.addColorStop(0.25, 'rgba(255,255,255,0.55)');
+    r.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = r;
+    g.fillRect(0, 0, s, s);
+  });
+
 function Vessel3D({ values, dark: isDark, onSelect }: { values: Values; dark: boolean; onSelect: (k: SensorKey) => void }) {
   const darkRef = useRef(isDark);
   darkRef.current = isDark;
@@ -108,103 +152,193 @@ function Vessel3D({ values, dark: isDark, onSelect }: { values: Values; dark: bo
 
   useEffect(() => {
     const host = hostRef.current!;
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#b9c0c4');
-    scene.fog = new THREE.Fog('#b9c0c4', 22, 45);
-    const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     host.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    const bg = new THREE.Color('#e3e8ec');
+    scene.background = bg;
+    const fog = new THREE.Fog('#e3e8ec', 24, 48);
+    scene.fog = fog;
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const room = new RoomEnvironment();
+    const envTex = pmrem.fromScene(room, 0.04).texture;
+    (room as unknown as { dispose?: () => void }).dispose?.();
+    pmrem.dispose();
+    scene.environment = envTex;
+
+    const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.minDistance = 7;
     controls.maxDistance = 22;
     controls.maxPolarAngle = Math.PI / 2.05;
     resetRef.current = () => {
-      // jarak menyesuaikan layar sempit
       const far = camera.aspect < 1 ? 1.5 : 1;
       camera.position.set(5.5 * far, 5.2 * far, 10.5 * far);
       controls.target.set(0, 2.5, 0);
     };
 
-    const hemi = new THREE.HemisphereLight('#ffffff', '#59636a', 1.6);
-    scene.add(hemi);
-    const sun = new THREE.DirectionalLight('#fff4e0', 2.2);
+    const hemi = new THREE.HemisphereLight('#ffffff', '#59636a', 0.8);
+    const sun = new THREE.DirectionalLight('#fff4e0', 2.6);
     sun.position.set(6, 12, 8);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
-    Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9 });
-    scene.add(sun);
+    Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near: 1, far: 40 });
+    sun.shadow.bias = -0.0003;
+    sun.shadow.normalBias = 0.02;
+    const rimA = new THREE.PointLight('#38e8ff', 60, 18);
+    rimA.position.set(-5, 4, 4);
+    const rimB = new THREE.PointLight('#b46cff', 50, 18);
+    rimB.position.set(5, 6, -4);
+    rimA.visible = rimB.visible = false;
+    scene.add(hemi, sun, rimA, rimB);
 
-    const mat = (color: string, metalness = 0.55, roughness = 0.4) =>
-      new THREE.MeshStandardMaterial({ color, metalness, roughness, side: THREE.DoubleSide });
-    const steel = mat('#c3cacf');
-    const dark = mat('#4a545b');
-    const yellow = mat('#d9a404', 0.3, 0.5);
-    const add = (geo: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) => {
+    const mat = (color: string, metalness = 0.55, roughness = 0.4, extra: THREE.MeshStandardMaterialParameters = {}) =>
+      new THREE.MeshStandardMaterial({ color, metalness, roughness, ...extra });
+    const paint = (color: string, extra: THREE.MeshPhysicalMaterialParameters = {}) =>
+      new THREE.MeshPhysicalMaterial({ color, metalness: 0.25, roughness: 0.32, clearcoat: 0.7, clearcoatRoughness: 0.2, ...extra });
+    const shell = paint('#e2e7ea', { side: THREE.DoubleSide });
+    const steel = mat('#aab4bc', 0.88, 0.28);
+    const dark = mat('#3a434a', 0.7, 0.4);
+    const yellow = paint('#e1a907');
+    const pipeMat = mat('#9aa5ad', 0.9, 0.28);
+    const concrete = mat('#a9afb3', 0, 0.92);
+    const neon = new THREE.MeshBasicMaterial({ color: '#38e8ff', visible: false });
+    const neonViolet = new THREE.MeshBasicMaterial({ color: '#b46cff', visible: false });
+    const glowTex = glowSprite();
+
+    const add = (geo: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0, shadow = true) => {
       const mesh = new THREE.Mesh(geo, m);
       mesh.position.set(x, y, z);
-      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.castShadow = mesh.receiveShadow = shadow;
       scene.add(mesh);
       return mesh;
     };
     const V = (x: number, y: number, z = 0) => new THREE.Vector3(x, y, z);
-    const rod = (a: THREE.Vector3, b: THREE.Vector3, r: number, m: THREE.Material) => {
+    const rbox = (w: number, h: number, d: number, r = 0.03) =>
+      new RoundedBoxGeometry(w, h, d, 2, Math.max(0.002, Math.min(r, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001)));
+    const rod = (a: THREE.Vector3, b: THREE.Vector3, r: number, m: THREE.Material, seg = 20) => {
       const dir = b.clone().sub(a);
-      const mesh = add(new THREE.CylinderGeometry(r, r, dir.length(), 20), m);
+      const mesh = add(new THREE.CylinderGeometry(r, r, dir.length(), seg), m);
       mesh.position.copy(a).add(b).multiplyScalar(0.5);
       mesh.quaternion.setFromUnitVectors(V(0, 1), dir.normalize());
       return mesh;
     };
-    const ring = (y: number, r: number, t: number, m: THREE.Material) => {
-      add(new THREE.TorusGeometry(r, t, 10, 64), m, 0, y).rotation.x = Math.PI / 2;
+    const ring = (y: number, r: number, t: number, m: THREE.Material, shadow = true) => {
+      add(new THREE.TorusGeometry(r, t, 12, 72), m, 0, y, 0, shadow).rotation.x = Math.PI / 2;
+    };
+    const boltGeo = new THREE.CylinderGeometry(0.025, 0.025, 0.05, 6);
+    const bolts: THREE.Matrix4[] = [];
+    const flange = (center: THREE.Vector3, axis: THREE.Vector3, r: number) => {
+      const q = new THREE.Quaternion().setFromUnitVectors(V(0, 1), axis.clone().normalize());
+      const disk = add(new THREE.CylinderGeometry(r, r, 0.08, 32), dark);
+      disk.position.copy(center);
+      disk.quaternion.copy(q);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const p = V(Math.cos(a) * r * 0.8, 0, Math.sin(a) * r * 0.8).applyQuaternion(q).add(center);
+        bolts.push(new THREE.Matrix4().compose(p, q, new THREE.Vector3(1, 2.2, 1)));
+      }
     };
 
-    // Lantai beton, grid, pondasi
-    const floorMat = mat('#9aa1a5', 0, 0.95);
-    add(new THREE.PlaneGeometry(40, 40), floorMat).rotation.x = -Math.PI / 2;
-    const grid = new THREE.GridHelper(40, 40, '#ffffff', '#ffffff');
+    const floorTex = concreteTexture();
+    floorTex.repeat.set(10, 10);
+    const floorMat = mat('#a7adb1', 0, 0.9, { map: floorTex });
+    add(new THREE.PlaneGeometry(40, 40), floorMat, 0, 0, 0).rotation.x = -Math.PI / 2;
+    const grid = new THREE.GridHelper(40, 40, '#38e8ff', '#0e5a75');
     grid.position.y = 0.01;
+    const gridMat = grid.material as THREE.LineBasicMaterial;
+    gridMat.transparent = true;
+    gridMat.opacity = 0.35;
+    grid.visible = false;
     scene.add(grid);
-    add(new THREE.BoxGeometry(4.2, 0.25, 4.2), mat('#7f878c', 0, 0.9), 0, 0.125);
+    add(rbox(4.2, 0.25, 4.2, 0.04), concrete, 0, 0.125);
+    [-2.04, 2.04].forEach((x) => add(new THREE.BoxGeometry(0.06, 0.012, 4.1), yellow, x, 0.256, 0, false));
+    [-2.04, 2.04].forEach((z) => add(new THREE.BoxGeometry(4.1, 0.012, 0.06), yellow, 0, 0.256, z, false));
+    const padGlow = add(new THREE.TorusGeometry(3.0, 0.02, 8, 96), neon, 0, 0.02, 0, false);
+    padGlow.rotation.x = Math.PI / 2;
 
-    // Vessel: shell dengan jendela potong 100 derajat di sisi depan
-    const R = 1.4, BOT = 1.3, H = 3.2;
+    const R = 1.4, BOT = 1.3, H = 3.2, HEAD = 0.45;
     const cut = (100 * Math.PI) / 180;
-    add(new THREE.CylinderGeometry(R, R, H, 64, 1, true, cut / 2, Math.PI * 2 - cut), steel, 0, BOT + H / 2);
+    add(new THREE.CylinderGeometry(R, R, H, 72, 1, true, cut / 2, Math.PI * 2 - cut), shell, 0, BOT + H / 2);
+    const liner = add(new THREE.CylinderGeometry(R - 0.025, R - 0.025, H, 48, 1, true, cut / 2, Math.PI * 2 - cut),
+      mat('#5d6971', 0.6, 0.55, { side: THREE.BackSide }), 0, BOT + H / 2);
+    liner.castShadow = false;
+    [-cut / 2, cut / 2].forEach((a) => add(rbox(0.06, H, 0.08, 0.02), steel, Math.sin(a) * R, BOT + H / 2, Math.cos(a) * R));
     const glass = new THREE.MeshPhysicalMaterial({
-      color: '#dff1ff', transparent: true, opacity: 0.16, roughness: 0.05, depthWrite: false,
+      color: '#dff1ff', transparent: true, opacity: 0.14, roughness: 0.04, metalness: 0, clearcoat: 1, depthWrite: false,
     });
-    add(new THREE.CylinderGeometry(R, R, H, 24, 1, true, -cut / 2, cut), glass, 0, BOT + H / 2).castShadow = false;
-    const head = new THREE.SphereGeometry(R, 64, 24, 0, Math.PI * 2, 0, Math.PI / 2);
-    add(head, steel, 0, BOT + H).scale.y = 0.45;
-    const bottom = add(head, steel, 0, BOT);
-    bottom.scale.y = 0.45;
-    bottom.rotation.x = Math.PI;
+    add(new THREE.CylinderGeometry(R + 0.005, R + 0.005, H, 32, 1, true, -cut / 2, cut), glass, 0, BOT + H / 2, 0, false);
+
+    const headProfile = (r: number, top: boolean) =>
+      Array.from({ length: 17 }, (_, i) => {
+        const a = ((top ? i : 16 - i) / 16) * (Math.PI / 2);
+        return new THREE.Vector2(Math.max(0.0001, Math.cos(a) * r), (top ? 1 : -1) * Math.sin(a) * r * HEAD);
+      });
+    add(new THREE.LatheGeometry(headProfile(R, true), 72), shell, 0, BOT + H);
+    add(new THREE.LatheGeometry(headProfile(R, false), 72), shell, 0, BOT);
     [BOT, BOT + H / 2, BOT + H].forEach((y) => ring(y, R + 0.02, 0.055, dark));
+    [BOT + 0.02, BOT + H - 0.02].forEach((y) => ring(y, R + 0.08, 0.016, neon, false));
+
+    const manway = new THREE.Group();
+    manway.position.set(0, 2.1, 0);
+    manway.rotation.y = (3 * Math.PI) / 4;
+    scene.add(manway);
+    const mwNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.4, 32), shell);
+    mwNeck.rotation.x = Math.PI / 2;
+    mwNeck.position.z = R + 0.1;
+    const mwCover = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.08, 32), dark);
+    mwCover.rotation.x = Math.PI / 2;
+    mwCover.position.z = R + 0.33;
+    const mwHandle = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.02, 8, 24, Math.PI), steel);
+    mwHandle.position.z = R + 0.38;
+    [mwNeck, mwCover, mwHandle].forEach((m) => { m.castShadow = m.receiveShadow = true; manway.add(m); });
+    const plate = new THREE.Mesh(rbox(0.42, 0.26, 0.02, 0.01), mat('#c9a227', 0.9, 0.3));
+    plate.position.set(0, 0.9, R + 0.02);
+    manway.add(plate);
+
     [45, 135, 225, 315].forEach((deg) => {
       const a = (deg * Math.PI) / 180;
-      rod(V(Math.cos(a) * 1.5, 0.2, Math.sin(a) * 1.5), V(Math.cos(a) * 1.3, BOT + 0.2, Math.sin(a) * 1.3), 0.11, dark);
+      rod(V(Math.cos(a) * 1.5, 0.28, Math.sin(a) * 1.5), V(Math.cos(a) * 1.25, BOT + 0.25, Math.sin(a) * 1.25), 0.11, dark);
+      add(rbox(0.42, 0.04, 0.42, 0.01), dark, Math.cos(a) * 1.5, 0.27, Math.sin(a) * 1.5);
     });
-    // Platform, handrail, tangga
+
     const top = BOT + H - 0.15;
+    const deckMat = mat('#8f999f', 0.85, 0.35, { alphaMap: gratingTexture(), alphaTest: 0.5, side: THREE.DoubleSide });
+    add(new THREE.RingGeometry(R + 0.02, R + 0.5, 72, 1), deckMat, 0, top + 0.03).rotation.x = -Math.PI / 2;
     ring(top, R + 0.3, 0.06, dark);
+    ring(top + 0.03, R + 0.5, 0.03, dark);
+    add(new THREE.CylinderGeometry(R + 0.5, R + 0.5, 0.12, 72, 1, true), yellow, 0, top + 0.09);
     ring(top + 0.6, R + 0.45, 0.03, yellow);
+    ring(top + 0.32, R + 0.45, 0.02, yellow);
+    ring(top + 0.62, R + 0.45, 0.012, neonViolet, false);
     for (let i = 0; i < 16; i++) {
       const a = (i / 16) * Math.PI * 2;
       const x = Math.cos(a) * (R + 0.45), z = Math.sin(a) * (R + 0.45);
-      rod(V(x, top, z), V(x, top + 0.6, z), 0.025, yellow);
+      rod(V(x, top, z), V(x, top + 0.6, z), 0.025, yellow, 10);
     }
-    [-0.28, 0.28].forEach((x) => rod(V(x, 0.2, -R - 0.5), V(x, top + 0.6, -R - 0.5), 0.035, yellow));
-    for (let y = 0.5; y < top; y += 0.32) rod(V(-0.28, y, -R - 0.5), V(0.28, y, -R - 0.5), 0.022, yellow);
+    const lz = -R - 0.5;
+    [-0.28, 0.28].forEach((x) => rod(V(x, 0.25, lz), V(x, top + 0.6, lz), 0.035, yellow, 12));
+    for (let y = 0.5; y < top; y += 0.32) rod(V(-0.28, y, lz), V(0.28, y, lz), 0.022, yellow, 8);
+    for (let y = 2.4; y <= top + 0.5; y += 0.6) {
+      add(new THREE.TorusGeometry(0.4, 0.016, 6, 24, Math.PI), yellow, 0, y, lz).rotation.x = -Math.PI / 2;
+    }
+    [0.35, 0.9, 1.57, 2.24, 2.79].forEach((t) =>
+      rod(V(Math.cos(t) * 0.4, 2.4, lz - Math.sin(t) * 0.4), V(Math.cos(t) * 0.4, top + 0.5, lz - Math.sin(t) * 0.4), 0.014, yellow, 6));
 
-    const liquidMat = new THREE.MeshStandardMaterial({ color: '#2f8fc4', transparent: true, opacity: 0.82, roughness: 0.2 });
-    const liquid = add(new THREE.CylinderGeometry(R - 0.07, R - 0.07, 1, 64), liquidMat);
+    const liquidMat = new THREE.MeshStandardMaterial({ color: '#2f8fc4', transparent: true, opacity: 0.85, roughness: 0.12, metalness: 0.05 });
+    const liquid = add(new THREE.CylinderGeometry(R - 0.07, R - 0.07, 1, 64, 1, true), liquidMat, 0, 0, 0, false);
+    add(new THREE.LatheGeometry(headProfile(R - 0.07, false), 48), liquidMat, 0, BOT, 0, false);
+    const surfaceMat = new THREE.MeshStandardMaterial({ color: '#8fd3f4', transparent: true, opacity: 0.9, roughness: 0.05, metalness: 0.1 });
+    const surface = add(new THREE.CircleGeometry(R - 0.07, 64), surfaceMat, 0, 0, 0, false);
+    surface.rotation.x = -Math.PI / 2;
 
-    // Perpipaan + flange + partikel aliran
-    const pipeMat = mat('#8d989f', 0.7, 0.3);
     const paths = [
       [V(-6, 2.6), V(-R, 2.6)],
       [V(R, 1.7), V(3, 1.7), V(3, 0.7), V(6, 0.7)],
@@ -212,41 +346,103 @@ function Vessel3D({ values, dark: isDark, onSelect }: { values: Values; dark: bo
     ].map((pts) => {
       const curve = new THREE.CurvePath<THREE.Vector3>();
       pts.slice(1).forEach((b, i) => {
-        rod(pts[i], b, 0.17, pipeMat);
-        add(new THREE.SphereGeometry(0.17, 20, 16), pipeMat, b.x, b.y, b.z);
+        rod(pts[i], b, 0.17, pipeMat, 28);
+        if (i < pts.length - 2) add(new THREE.SphereGeometry(0.17, 24, 16), pipeMat, b.x, b.y, b.z);
         curve.add(new THREE.LineCurve3(pts[i], b));
       });
       return curve;
     });
-    [-R - 0.15, -4.3, -3.3].forEach((x) => rod(V(x - 0.06, 2.6), V(x + 0.06, 2.6), 0.29, dark));
-    rod(V(R + 0.1, 1.7), V(R + 0.22, 1.7), 0.29, dark);
-    [-5, 5].forEach((x) => rod(V(x, 0), V(x, x < 0 ? 2.45 : 0.55), 0.08, dark));
-    const dotMat = new THREE.MeshBasicMaterial({ color: '#35d0ff', depthTest: false });
+    add(new THREE.CylinderGeometry(0.17, 0.17, 0.6, 28), pipeMat, 0, BOT + H + 0.35);
+    [-R - 0.15, -4.3, -3.3].forEach((x) => flange(V(x, 2.6), V(1, 0), 0.29));
+    flange(V(R + 0.16, 1.7), V(1, 0), 0.29);
+    flange(V(0, BOT + H + 0.75), V(0, 1), 0.29);
+    flange(V(4.6, 0.7), V(1, 0), 0.29);
+    [-5, 5].forEach((x) => {
+      const h = x < 0 ? 2.45 : 0.55;
+      rod(V(x, 0), V(x, h), 0.08, dark);
+      add(rbox(0.5, 0.06, 0.3, 0.01), dark, x, h, 0);
+      add(rbox(0.4, 0.04, 0.4, 0.01), dark, x, 0.02, 0);
+    });
+    rod(V(2.6, 6), V(2.6, 0), 0.07, dark);
+    add(rbox(0.5, 0.06, 0.3, 0.01), dark, 2.6, 5.81, 0);
+    add(rbox(0.4, 0.04, 0.4, 0.01), dark, 2.6, 0.02, 0);
+
+    const dotMat = new THREE.SpriteMaterial({
+      map: glowTex, color: '#35d0ff', blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, transparent: true,
+    });
     const dots = paths.flatMap((path) =>
-      Array.from({ length: 9 }, (_, i) => ({ path, off: i / 9, mesh: add(new THREE.SphereGeometry(0.06, 10, 8), dotMat) }))
+      Array.from({ length: 9 }, (_, i) => {
+        const mesh = new THREE.Sprite(dotMat);
+        mesh.scale.setScalar(0.32);
+        mesh.renderOrder = 10;
+        scene.add(mesh);
+        return { path, off: i / 9, mesh };
+      })
     );
 
-    // Control valve CV-101 dengan aktuator diafragma
+    const valveBody = mat('#56616a', 0.75, 0.35);
+    add(new THREE.SphereGeometry(0.3, 32, 20), valveBody, -2.5, 2.6).scale.set(1.15, 1, 1);
     [-1, 1].forEach((s) => {
-      add(new THREE.ConeGeometry(0.34, 0.42, 24), dark, -2.5 + s * 0.21, 2.6).rotation.z = (s * Math.PI) / 2;
+      add(new THREE.CylinderGeometry(0.2, 0.2, 0.16, 24), valveBody, -2.5 + s * 0.3, 2.6).rotation.z = Math.PI / 2;
+      flange(V(-2.5 + s * 0.4, 2.6), V(1, 0), 0.29);
     });
-    rod(V(-2.5, 2.6), V(-2.5, 3.35), 0.06, steel);
-    add(new THREE.SphereGeometry(0.4, 32, 16), mat('#b3362d'), -2.5, 3.4).scale.y = 0.55;
+    add(new THREE.CylinderGeometry(0.14, 0.18, 0.3, 24), valveBody, -2.5, 2.98);
+    [-0.12, 0.12].forEach((x) => rod(V(-2.5 + x, 3.12), V(-2.5 + x, 3.3), 0.025, steel, 8));
+    rod(V(-2.5, 3.0), V(-2.5, 3.33), 0.03, steel, 10);
+    add(new THREE.CylinderGeometry(0.42, 0.42, 0.06, 40), dark, -2.5, 3.33);
+    const actuator = paint('#b3362d');
+    add(new THREE.SphereGeometry(0.42, 40, 16, 0, Math.PI * 2, 0, Math.PI / 2), actuator, -2.5, 3.36).scale.y = 0.5;
+    add(new THREE.CylinderGeometry(0.42, 0.42, 0.06, 40), actuator, -2.5, 3.33);
+    add(rbox(0.18, 0.22, 0.12, 0.02), paint('#2b5f8a'), -2.5, 3.18, 0.22);
 
-    // Transmitter + lampu alarm
+    add(rbox(0.32, 0.36, 0.32, 0.03), valveBody, 4.2, 0.7);
+    add(new THREE.CylinderGeometry(0.08, 0.1, 0.4, 20), valveBody, 4.2, 1.06);
+    rod(V(4.2, 1.2), V(4.2, 1.52), 0.025, steel, 8);
+    const wheel = paint('#b3362d');
+    add(new THREE.TorusGeometry(0.22, 0.025, 8, 32), wheel, 4.2, 1.48).rotation.x = Math.PI / 2;
+    [0, Math.PI / 2].forEach((a) => add(new THREE.BoxGeometry(0.44, 0.02, 0.02), wheel, 4.2, 1.48).rotation.y = a);
+
     const spots: Record<SensorKey, [THREE.Vector3, THREE.Vector3]> = {
       flow: [V(-3.8, 2.6), V(-3.8, 3.6)],
       pressure: [V(-0.8, BOT + H + 0.4), V(-1.1, 5.9)],
       temperature: [V(R, 3.5), V(2.4, 3.8)],
     };
-    const lamps = {} as Record<SensorKey, THREE.MeshStandardMaterial>;
+    const txBody = paint('#2b5f8a');
+    const txCap = mat('#c8d0d6', 0.8, 0.3);
+    const txGlass = new THREE.MeshPhysicalMaterial({ color: '#b9e6ff', roughness: 0.05, metalness: 0, clearcoat: 1, emissive: '#0b4f8a', emissiveIntensity: 0.25 });
+    const lamps = {} as Record<SensorKey, { m: THREE.MeshStandardMaterial; glow: THREE.Sprite }>;
     KEYS.forEach((k) => {
       const [from, at] = spots[k];
-      rod(from, at, 0.045, steel);
-      rod(V(at.x, at.y, -0.18), V(at.x, at.y, 0.18), 0.27, mat('#2b5f8a'));
-      rod(V(at.x, at.y, 0.18), V(at.x, at.y, 0.22), 0.19, mat('#eef2f3', 0.1));
-      lamps[k] = mat('#59636a', 0.1);
-      add(new THREE.SphereGeometry(0.09, 16, 12), lamps[k], at.x, at.y + 0.34, at.z);
+      rod(from, at.clone().add(V(0, -0.2)), 0.03, steel, 10);
+      add(new THREE.CylinderGeometry(0.09, 0.11, 0.18, 20), txCap, at.x, at.y - 0.14, at.z);
+      const housing = add(new THREE.CylinderGeometry(0.2, 0.2, 0.34, 32), txBody, at.x, at.y + 0.04, at.z);
+      housing.rotation.x = Math.PI / 2;
+      [-1, 1].forEach((s) => {
+        add(new THREE.CylinderGeometry(0.205, 0.205, 0.05, 32), txCap, at.x, at.y + 0.04, at.z + s * 0.19).rotation.x = Math.PI / 2;
+      });
+      add(new THREE.CircleGeometry(0.15, 32), txGlass, at.x, at.y + 0.04, at.z + 0.216, false);
+      add(new THREE.CylinderGeometry(0.045, 0.045, 0.12, 12), txCap, at.x + 0.22, at.y + 0.04, at.z).rotation.z = Math.PI / 2;
+      const m = mat('#59636a', 0.1, 0.3, { transparent: true, opacity: 0.95 });
+      add(new THREE.SphereGeometry(0.09, 20, 14), m, at.x, at.y + 0.34, at.z);
+      add(new THREE.CylinderGeometry(0.06, 0.07, 0.06, 16), dark, at.x, at.y + 0.26, at.z);
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: glowTex, color: '#ffb000', blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0,
+      }));
+      glow.scale.setScalar(0.9);
+      glow.position.set(at.x, at.y + 0.34, at.z);
+      scene.add(glow);
+      lamps[k] = { m, glow };
+    });
+
+    const boltMesh = new THREE.InstancedMesh(boltGeo, steel, bolts.length);
+    bolts.forEach((b, i) => boltMesh.setMatrixAt(i, b));
+    boltMesh.castShadow = true;
+    scene.add(boltMesh);
+
+    const envMats = new Set<THREE.MeshStandardMaterial>();
+    scene.traverse((o) => {
+      const m = (o as THREE.Mesh).material;
+      if (m instanceof THREE.MeshStandardMaterial) envMats.add(m);
     });
 
     const resize = () => {
@@ -261,35 +457,64 @@ function Vessel3D({ values, dark: isDark, onSelect }: { values: Values; dark: bo
     resize();
     resetRef.current();
 
+    let onScreen = true;
+    const io = new IntersectionObserver(([e]) => { onScreen = e.isIntersecting; });
+    io.observe(host);
+
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const clock = new THREE.Clock();
+    const cold = new THREE.Color('#2f8fc4');
+    const hot = new THREE.Color('#d9632b');
     let phase = 0;
     let level = levelOf(valuesRef.current);
     let applied: boolean | null = null;
     renderer.setAnimationLoop(() => {
+      const dt = clock.getDelta();
+      if (!onScreen || document.hidden) return;
       if (applied !== darkRef.current) {
         applied = darkRef.current;
-        const bg = applied ? '#12171a' : '#b9c0c4';
-        (scene.background as THREE.Color).set(bg);
-        scene.fog!.color.set(bg);
-        floorMat.color.set(applied ? '#232a2f' : '#9aa1a5');
-        (grid.material as THREE.LineBasicMaterial).color.set(applied ? '#3d474e' : '#848c91');
-        hemi.intensity = applied ? 0.9 : 1.6;
-        sun.intensity = applied ? 1.8 : 2.2;
+        const color = applied ? '#03080f' : '#e3e8ec';
+        bg.set(color);
+        fog.color.set(color);
+        floorMat.color.set(applied ? '#0c1520' : '#a7adb1');
+        floorMat.roughness = applied ? 0.35 : 0.9;
+        floorMat.metalness = applied ? 0.35 : 0;
+        concrete.color.set(applied ? '#141e2a' : '#a9afb3');
+        grid.visible = applied;
+        neon.visible = neonViolet.visible = applied;
+        rimA.visible = rimB.visible = applied;
+        hemi.color.set(applied ? '#7fdcff' : '#ffffff');
+        hemi.groundColor.set(applied ? '#0a1018' : '#59636a');
+        hemi.intensity = applied ? 0.35 : 0.8;
+        sun.color.set(applied ? '#bcd7ff' : '#fff4e0');
+        sun.intensity = applied ? 1.0 : 2.6;
+        renderer.toneMappingExposure = applied ? 1.1 : 1;
+        envMats.forEach((m) => (m.envMapIntensity = applied ? 0.4 : 1));
+        dotMat.color.set(applied ? '#38e8ff' : '#0f8fd0');
+        dotMat.blending = applied ? THREE.AdditiveBlending : THREE.NormalBlending;
+        dotMat.needsUpdate = true;
       }
       const v = valuesRef.current;
-      const dt = clock.getDelta();
       level += (levelOf(v) - level) * Math.min(1, dt * 2);
-      liquid.scale.y = level * H;
-      liquid.position.y = BOT + (level * H) / 2;
+      const t = clock.elapsedTime;
+      const lh = level * H;
+      liquid.scale.y = lh;
+      liquid.position.y = BOT + lh / 2;
+      surface.position.y = BOT + lh + (still ? 0 : Math.sin(t * 1.6) * 0.008);
       const heat = clamp(v.temperature / RANGE.temperature, 0, 1);
-      liquidMat.color.set('#2f8fc4').lerp(new THREE.Color('#d9632b'), heat);
+      liquidMat.color.copy(cold).lerp(hot, heat);
+      surfaceMat.color.copy(liquidMat.color).lerp(new THREE.Color('#ffffff'), 0.35);
+      liquidMat.emissive.copy(liquidMat.color).multiplyScalar(applied ? 0.35 : 0);
+      surfaceMat.emissive.copy(surfaceMat.color).multiplyScalar(applied ? 0.3 : 0);
       if (!still) phase += dt * (v.flow / RANGE.flow) * 0.45;
       dots.forEach((d) => d.path.getPointAt((phase + d.off) % 1, d.mesh.position));
+      const blink = Math.sin(t * 8) > 0 ? 1 : 0.35;
       KEYS.forEach((k) => {
         const alarm = alarmOf(k, v[k]);
-        lamps[k].color.set(alarm ? '#ffb000' : '#59636a');
-        lamps[k].emissive.set(alarm ? '#ff8800' : '#000000');
+        lamps[k].m.color.set(alarm ? '#ffb000' : '#59636a');
+        lamps[k].m.emissive.set(alarm ? '#ff8800' : '#000000');
+        lamps[k].m.emissiveIntensity = alarm ? 1.6 * blink : 0;
+        (lamps[k].glow.material as THREE.SpriteMaterial).opacity = alarm ? 0.9 * blink : 0;
       });
       controls.update();
       renderer.render(scene, camera);
@@ -304,14 +529,19 @@ function Vessel3D({ values, dark: isDark, onSelect }: { values: Values; dark: bo
 
     return () => {
       renderer.setAnimationLoop(null);
+      io.disconnect();
       observer.disconnect();
       controls.dispose();
       scene.traverse((o) => {
-        if (o instanceof THREE.Mesh) {
+        if (o instanceof THREE.Mesh || o instanceof THREE.Sprite) {
           o.geometry.dispose();
-          (o.material as THREE.Material).dispose();
+          const m = o.material as THREE.MeshStandardMaterial;
+          m.map?.dispose();
+          m.alphaMap?.dispose();
+          m.dispose();
         }
       });
+      envTex.dispose();
       renderer.dispose();
       renderer.domElement.remove();
     };
@@ -320,6 +550,9 @@ function Vessel3D({ values, dark: isDark, onSelect }: { values: Values; dark: bo
   return (
     <div className="relative h-[480px] lg:h-full overflow-hidden">
       <div ref={hostRef} className="absolute inset-0 touch-none cursor-grab active:cursor-grabbing" />
+      {isDark && (
+        <div className="pointer-events-none absolute inset-0 shadow-[inset_0_0_100px_rgba(56,232,255,0.14)]" />
+      )}
       {KEYS.map((k) => (
         <button
           key={k}
@@ -327,7 +560,7 @@ function Vessel3D({ values, dark: isDark, onSelect }: { values: Values; dark: bo
           type="button"
           onClick={() => onSelect(k)}
           title={`Buka history ${INST[k].tag}`}
-          className={`absolute -translate-x-1/2 -translate-y-1/2 border-2 px-2 py-1 text-left leading-tight shadow-md ${
+          className={`tag absolute -translate-x-1/2 -translate-y-1/2 border-2 px-2 py-1 text-left leading-tight shadow-md rounded ${
             alarmOf(k, values[k]) ? 'bg-[#ffc43d] border-[#8a5a00] text-[#1c2226] [--val:#1c2226]' : 'bg-[var(--panel)] border-[var(--line)]'
           }`}
         >
@@ -338,14 +571,13 @@ function Vessel3D({ values, dark: isDark, onSelect }: { values: Values; dark: bo
       <button type="button" onClick={() => resetRef.current()} className={`${BTN} absolute bottom-3 right-3`}>
         <Compass className="w-4 h-4" /> Reset kamera
       </button>
-      <p className="absolute bottom-3 left-3 hidden sm:block text-xs bg-[var(--panel)] px-2 py-1">
+      <p className="absolute bottom-3 left-3 hidden sm:block text-xs bg-[var(--panel)] border border-[var(--soft)] px-2 py-1 rounded">
         Seret untuk memutar, scroll untuk zoom, klik tag untuk history
       </p>
     </div>
   );
 }
 
-/* ------------------------------ 2D P&ID ------------------------------ */
 function PID2D({ values, onSelect }: { values: Values; onSelect: (k: SensorKey) => void }) {
   const level = levelOf(values);
   const top = 450 - level * 270;
@@ -359,28 +591,23 @@ function PID2D({ values, onSelect }: { values: Values; onSelect: (k: SensorKey) 
           </marker>
           <clipPath id="shell"><path d="M380 180Q480 110 580 180V450Q480 520 380 450Z" /></clipPath>
         </defs>
-        {/* Jalur proses */}
-        <g strokeWidth="6" markerEnd="url(#arr)">
+        <g strokeWidth="6" markerEnd="url(#arr)" className="glow">
           <path d="M20 340H376" markerEnd="url(#arr)" />
           <path d="M580 430H940" markerEnd="url(#arr)" />
           <path d="M480 145V30H940" markerEnd="url(#arr)" />
         </g>
-        {/* Vessel & level */}
         <path d="M380 180Q480 110 580 180V450Q480 520 380 450Z" fill="var(--vessel)" />
         <rect x="380" y={top} width="200" height={520 - top} fill="var(--liquid)" stroke="none" clipPath="url(#shell)" />
         <path d={`M380 ${top}H580`} stroke="var(--val)" />
         <path d="M380 180Q480 110 580 180V450Q480 520 380 450ZM380 180H580M380 450H580" strokeWidth="3" />
         <path d="M405 482L395 535M555 482L565 535M370 535H590" strokeWidth="5" />
-        {/* Control valve */}
         <path d="M225 322V358L285 322V358Z" fill="var(--vessel)" />
         <path d="M255 340V300M230 300Q255 270 280 300Z" fill="var(--vessel)" />
-        {/* Sinyal listrik 4-20 mA */}
         <g strokeDasharray="7 5" strokeWidth="1.5" className="sig">
           <path d="M120 315V232H255V285M130 340H120" />
           <path d="M562 150L650 100" />
           <path d="M620 290H790" />
         </g>
-        {/* Bubble instrumen ISA-5.1 */}
         {([['flow', 120, 340], ['pressure', 540, 150], ['temperature', 595, 290]] as [SensorKey, number, number][]).map(([k, x, y]) => (
           <g key={k} transform={`translate(${x} ${y})`} onClick={() => onSelect(k)} className="cursor-pointer">
             <circle r="25" fill={alarmOf(k, values[k]) ? '#ffc43d' : 'var(--bubble)'} />
@@ -391,7 +618,6 @@ function PID2D({ values, onSelect }: { values: Values; onSelect: (k: SensorKey) 
             </g>
           </g>
         ))}
-        {/* Faceplate dengan indikator analog */}
         {faces.map(([k, x, y]) => {
           const pct = (v: number) => 74 - (clamp(v / RANGE[k], 0, 1) * 64);
           return (
@@ -421,7 +647,6 @@ function PID2D({ values, onSelect }: { values: Values; onSelect: (k: SensorKey) 
   );
 }
 
-/* ------------------------------ Popup history ------------------------------ */
 function HistoryPopup({ k, rows, delay, onClose }: { k: SensorKey; rows: Row[]; delay: number; onClose: () => void }) {
   const last = rows.slice(-30);
   const vals = last.map((r) => r[k]);
@@ -434,10 +659,10 @@ function HistoryPopup({ k, rows, delay, onClose }: { k: SensorKey; rows: Row[]; 
     <section
       aria-label={`History ${INST[k].tag}`}
       style={{ animationDelay: `${delay}ms` }}
-      className="pop shrink-0 bg-[var(--panel)] border border-[var(--line)] shadow-lg"
+      className="pop card shrink-0 bg-[var(--panel)] border border-[var(--line)] rounded overflow-hidden"
     >
-      <header className={`flex items-center justify-between px-3 py-1 ${alarm ? 'bg-[#ffc43d] text-[#1c2226]' : 'bg-[#3d464c] text-white'}`}>
-        <h2 className="text-sm font-semibold">{INST[k].tag} {INST[k].name} {alarm && `(alarm ${alarm})`}</h2>
+      <header className={`flex items-center justify-between px-3 py-1 ${alarm ? 'bg-[#ffc43d] text-[#1c2226]' : 'phead bg-[var(--phead)] text-[var(--pheadink)]'}`}>
+        <h2 className="text-xs font-bold uppercase tracking-wider">{INST[k].tag} {INST[k].name} {alarm && `(alarm ${alarm})`}</h2>
         <button type="button" onClick={onClose} aria-label={`Tutup ${INST[k].tag}`}><X className="w-4 h-4" /></button>
       </header>
       <div className="px-3 py-2">
@@ -470,7 +695,344 @@ function HistoryPopup({ k, rows, delay, onClose }: { k: SensorKey; rows: Row[]; 
   );
 }
 
-/* ------------------------------ Halaman ------------------------------ */
+interface AiSummaryProps {
+  dark: boolean;
+  pageKey: string;
+  pageName: string;
+  getSnapshot: () => string;
+}
+
+const AI_STEPS = [
+  { title: "Langkah 1 dari 3", text: "Klik tombol AI Summary untuk meminta ringkasan kondisi halaman ini." },
+  { title: "Langkah 2 dari 3", text: "Baca ringkasan yang muncul: kondisi saat ini, anomali atau risiko, dan rekomendasi tindakan." },
+  { title: "Langkah 3 dari 3", text: "Klik tombol close (X) untuk menutup ringkasan." },
+];
+
+const aiInline = (text: string) =>
+  text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
+    part.startsWith("**") && part.endsWith("**") && part.length > 4 ? (
+      <strong key={i}>{part.slice(2, -2)}</strong>
+    ) : (
+      <React.Fragment key={i}>{part}</React.Fragment>
+    )
+  );
+
+const renderAiMarkdown = (src: string) => {
+  const lines = src.split("\n");
+  const out: React.ReactNode[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i].trim();
+    if (!line) {
+      i++;
+      continue;
+    }
+    if (line.startsWith("|")) {
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i].trim().startsWith("|")) {
+        const cells = lines[i].trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+        if (!cells.every((c) => /^:?-{2,}:?$/.test(c))) rows.push(cells);
+        i++;
+      }
+      out.push(
+        <div key={out.length} className="overflow-x-auto">
+          <table className="w-full text-[11px] border-collapse">
+            <tbody>
+              {rows.map((r, ri) => (
+                <tr key={ri} className="border-t border-slate-500/20">
+                  {r.map((c, ci) =>
+                    ri === 0 ? (
+                      <th key={ci} className="text-left font-bold px-2 py-1">{aiInline(c)}</th>
+                    ) : (
+                      <td key={ci} className="px-2 py-1">{aiInline(c)}</td>
+                    )
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      continue;
+    }
+    if (/^[-*•]\s+/.test(line)) {
+      const items: string[] = [];
+      while (i < lines.length && /^[-*•]\s+/.test(lines[i].trim())) {
+        items.push(lines[i].trim().replace(/^[-*•]\s+/, ""));
+        i++;
+      }
+      out.push(
+        <ul key={out.length} className="space-y-1 list-disc pl-4">
+          {items.map((t, k) => (
+            <li key={k}>{aiInline(t)}</li>
+          ))}
+        </ul>
+      );
+      continue;
+    }
+    if (/^#{1,4}\s+/.test(line)) {
+      out.push(
+        <p key={out.length} className="font-bold uppercase tracking-wider text-[11px] pt-1">
+          {aiInline(line.replace(/^#{1,4}\s+/, ""))}
+        </p>
+      );
+      i++;
+      continue;
+    }
+    out.push(<p key={out.length}>{aiInline(line)}</p>);
+    i++;
+  }
+  return out;
+};
+
+function AiSummary({ dark, pageKey, pageName, getSnapshot }: AiSummaryProps) {
+  const storageKey = `ai-guide-${pageKey}`;
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [reply, setReply] = useState("");
+  const [error, setError] = useState("");
+  const [step, setStep] = useState(-1);
+  const [rect, setRect] = useState<DOMRect | null>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const ui = dark
+    ? {
+        panel: "bg-[#07111f]/95 border-cyan-400/30 text-cyan-50 backdrop-blur-md shadow-[0_0_0_1px_rgba(34,211,238,0.08),0_16px_48px_-12px_rgba(34,211,238,0.45)]",
+        divider: "border-cyan-400/20",
+        accent: "text-cyan-300",
+        muted: "text-slate-400",
+        btn: "bg-cyan-400/20 text-cyan-100 border-cyan-400/60 shadow-[0_0_16px_rgba(34,211,238,0.35)] hover:bg-cyan-400/30",
+        ghost: "bg-[#050c18] border-cyan-400/30 text-cyan-100 hover:border-cyan-300",
+        bar: "bg-cyan-400/15",
+        tip: "bg-[#07111f] border-cyan-400/50 text-cyan-50 shadow-[0_0_28px_rgba(34,211,238,0.4)]",
+        ring: "#22d3ee",
+        dim: 0.72,
+      }
+    : {
+        panel: "bg-white border-slate-200 text-slate-800 shadow-[0_16px_40px_-16px_rgba(15,23,42,0.35)]",
+        divider: "border-slate-200",
+        accent: "text-teal-700",
+        muted: "text-slate-500",
+        btn: "bg-teal-600 text-white border-teal-600 hover:bg-teal-700",
+        ghost: "bg-white border-slate-300 text-slate-700 hover:border-teal-500",
+        bar: "bg-slate-200",
+        tip: "bg-white border-teal-500 text-slate-800 shadow-xl",
+        ring: "#0d9488",
+        dim: 0.55,
+      };
+
+  useEffect(() => {
+    try {
+      if (!localStorage.getItem(storageKey)) setStep(0);
+    } catch {
+      setStep(0);
+    }
+  }, [storageKey]);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  useEffect(() => {
+    if (step < 0) return;
+    const target = () => (step === 0 ? btnRef.current : step === 1 ? bodyRef.current : closeRef.current);
+    const update = () => setRect(target()?.getBoundingClientRect() ?? null);
+    update();
+    const id = setInterval(update, 150);
+    window.addEventListener("resize", update);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener("resize", update);
+    };
+  }, [step]);
+
+  const finishGuide = useCallback(() => {
+    setStep(-1);
+    setRect(null);
+    try {
+      localStorage.setItem(storageKey, "1");
+    } catch {}
+  }, [storageKey]);
+
+  const run = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setLoading(true);
+    setError("");
+    setReply("");
+    try {
+      const res = await fetch("/api/chatbot", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider: "appverse",
+          messages: [
+            {
+              role: "user",
+              content:
+                "Buat AI Summary halaman ini dalam Bahasa Indonesia berdasarkan isi halaman. Format tiga bagian: Kondisi saat ini, Anomali atau risiko, Rekomendasi tindakan. Maksimal 150 kata, gunakan bullet singkat dan bold untuk angka penting.",
+            },
+          ],
+          pageContext: {
+            url: window.location.pathname,
+            title: pageName,
+            content: getSnapshot(),
+            headings: [pageName],
+            components: ["AI Summary"],
+          },
+        }),
+        signal: controller.signal,
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.reply) throw new Error(json.error || "Gagal membuat ringkasan.");
+      setReply(json.reply);
+    } catch (e) {
+      if (controller.signal.aborted) return;
+      setError(e instanceof Error ? e.message : "Gagal membuat ringkasan.");
+    } finally {
+      if (abortRef.current === controller) setLoading(false);
+    }
+  }, [getSnapshot, pageName]);
+
+  const openPanel = () => {
+    setOpen(true);
+    if (step === 0) setStep(1);
+    run();
+  };
+
+  const closePanel = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setLoading(false);
+    setOpen(false);
+    if (step >= 0) finishGuide();
+  };
+
+  const replay = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setLoading(false);
+    setOpen(false);
+    setStep(0);
+  };
+
+  const sparkle = (
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="w-3.5 h-3.5" aria-hidden="true">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z" />
+    </svg>
+  );
+
+  return (
+    <>
+      <div className="flex items-center gap-1.5">
+        <button
+          ref={btnRef}
+          onClick={openPanel}
+          className={`inline-flex items-center gap-1.5 border rounded px-3 py-2 text-xs font-bold font-mono uppercase tracking-wider transition-colors ${ui.btn}`}
+        >
+          {sparkle}
+          AI Summary
+        </button>
+        <button
+          onClick={replay}
+          title="Ulangi panduan"
+          aria-label="Ulangi panduan"
+          className={`border rounded w-8 h-8 text-xs font-bold font-mono transition-colors ${ui.ghost}`}
+        >
+          ?
+        </button>
+      </div>
+
+      {open && (
+        <div className={`fixed z-[60] top-16 right-3 left-3 sm:left-auto sm:w-[420px] max-h-[70vh] flex flex-col border rounded ${ui.panel}`}>
+          <div className={`flex items-center justify-between gap-2 px-4 py-3 border-b ${ui.divider}`}>
+            <h3 className={`text-xs font-bold uppercase tracking-wider font-mono truncate ${ui.accent}`}>AI Summary · {pageName}</h3>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                onClick={run}
+                disabled={loading}
+                title="Muat ulang"
+                aria-label="Muat ulang ringkasan"
+                className={`border rounded w-7 h-7 text-xs font-mono transition-colors disabled:opacity-40 ${ui.ghost}`}
+              >
+                ↻
+              </button>
+              <button
+                ref={closeRef}
+                onClick={closePanel}
+                title="Tutup"
+                aria-label="Tutup ringkasan"
+                className={`border rounded w-7 h-7 text-xs font-bold font-mono transition-colors ${ui.ghost}`}
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+          <div ref={bodyRef} className="p-4 overflow-y-auto min-h-[120px] text-xs leading-relaxed space-y-2 font-mono">
+            {loading && (
+              <div className="space-y-2 animate-pulse" aria-live="polite">
+                <div className={`h-3 rounded w-3/4 ${ui.bar}`} />
+                <div className={`h-3 rounded w-full ${ui.bar}`} />
+                <div className={`h-3 rounded w-5/6 ${ui.bar}`} />
+                <p className={`text-[10px] pt-1 ${ui.muted}`}>Menyusun ringkasan...</p>
+              </div>
+            )}
+            {!loading && error && (
+              <div className="space-y-2">
+                <p className="text-rose-500 font-bold">{error}</p>
+                <button onClick={run} className={`border rounded px-3 py-1.5 text-[11px] font-bold font-mono ${ui.ghost}`}>
+                  Coba lagi
+                </button>
+              </div>
+            )}
+            {!loading && !error && reply && renderAiMarkdown(reply)}
+          </div>
+        </div>
+      )}
+
+      {step >= 0 && rect && (
+        <div
+          className="pointer-events-none fixed z-[70] rounded transition-all duration-200"
+          style={{
+            top: rect.top - 6,
+            left: rect.left - 6,
+            width: rect.width + 12,
+            height: rect.height + 12,
+            boxShadow: `0 0 0 9999px rgba(2,6,23,${ui.dim}), 0 0 0 2px ${ui.ring}`,
+          }}
+        />
+      )}
+
+      {step >= 0 && (
+        <div
+          role="dialog"
+          aria-label="Panduan AI Summary"
+          className={`fixed z-[80] bottom-4 left-1/2 -translate-x-1/2 w-[min(92vw,380px)] border rounded p-4 font-mono ${ui.tip}`}
+        >
+          <p className={`text-[10px] font-bold uppercase tracking-wider ${ui.accent}`}>{AI_STEPS[step].title}</p>
+          <p className="text-xs mt-1.5 leading-relaxed">{AI_STEPS[step].text}</p>
+          <div className="flex items-center justify-between gap-3 mt-3">
+            <button onClick={finishGuide} className={`text-[10px] font-bold uppercase tracking-wider ${ui.muted} hover:underline`}>
+              Lewati panduan
+            </button>
+            {step === 1 && (
+              <button
+                onClick={() => setStep(2)}
+                disabled={loading}
+                className={`border rounded px-3 py-1.5 text-[11px] font-bold disabled:opacity-50 ${ui.btn}`}
+              >
+                {loading ? "Menunggu ringkasan..." : "Lanjut"}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 export default function HMIDashboard() {
   const [data, setData] = useState<IoTRecord[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -500,7 +1062,6 @@ export default function HMIDashboard() {
     serverRef.current!.tick();
     pull();
   }, [pull]);
-  // Isi 30 data awal supaya history langsung terlihat saat halaman dibuka
   const seed = useCallback(() => {
     const server = serverRef.current!;
     server.reset();
@@ -601,11 +1162,36 @@ export default function HMIDashboard() {
   const open = (k: SensorKey) => setPopups((p) => [k, ...p.filter((x) => x !== k)]);
   const recent = timeline.slice(-8).reverse();
 
+  const getSnapshot = () => {
+    const last = timeline.slice(-30);
+    return [
+      `Unit: Unit-01 Main Separator V-101, tampilan ${viewMode === '3d' ? '3D' : 'P&ID 2D'}`,
+      `Pembaruan terakhir: ${lastRefetched ? lastRefetched.toLocaleTimeString('id-ID') : '-'}, auto refresh ${autoRefresh ? 'aktif' : 'dijeda'}`,
+      ...KEYS.map((k) => `${INST[k].tag} ${INST[k].name}: ${values[k]} ${UNIT[k]} (${calculateMA(values[k], RANGE[k])} mA, ${toPercent(values[k], RANGE[k])}% span), batas normal ${LIMIT[k].lo}-${LIMIT[k].hi}, status ${alarmOf(k, values[k]) ?? 'normal'}`),
+      `Estimasi level V-101: ${Math.round(levelOf(values) * 100)}%`,
+      `Alarm aktif: ${alarms.length ? alarms.map((k) => `${INST[k].tag} ${alarmOf(k, values[k])}`).join(', ') : 'tidak ada'}`,
+      ...KEYS.map((k) => {
+        const v = last.map((r) => r[k]);
+        return `Statistik ${INST[k].tag} (${v.length} data terakhir): min ${v.length ? Math.min(...v) : 0}, maks ${v.length ? Math.max(...v) : 0}, rata-rata ${v.length ? round1(v.reduce((a, b) => a + b, 0) / v.length) : 0}`;
+      }),
+      `Jumlah data tercatat: ${timeline.length}`,
+    ].join('\n');
+  };
+
   return (
-    <div data-theme={dark ? 'dark' : 'light'} className={`hmi ${font.className} min-h-screen bg-[var(--bg)] text-[var(--ink)]`}>
+    <div data-theme={dark ? 'dark' : 'light'} className="hmi font-mono antialiased selection:bg-teal-500/20 min-h-screen bg-[var(--bg)] text-[var(--ink)]">
       <style>{`
-        .hmi { color-scheme: light; --bg: #c9ced1; --panel: #eef0f1; --sub: #dde0e2; --btn: #e6e8e9; --btnh: #ffffff; --ink: #1c2226; --line: #5b656b; --soft: #c3c8cb; --val: #0b4f8a; --canvas: #d6d9da; --vessel: #eceeef; --bubble: #f4f5f5; --liquid: #7fa6c4; --range: #9fb2bf; --pipe: #343c42; }
-        .hmi[data-theme=dark] { color-scheme: dark; --bg: #101416; --panel: #1d2327; --sub: #262e33; --btn: #2c353b; --btnh: #3b474e; --ink: #dfe5e8; --line: #56636b; --soft: #37424a; --val: #6cc4ff; --canvas: #161b1e; --vessel: #252e34; --bubble: #2c353b; --liquid: #2b607f; --range: #4c6272; --pipe: #a9b4bb; }
+        .hmi { color-scheme: light; --bg: #f8fafc; --panel: #ffffff; --sub: #f1f5f9; --btn: #ffffff; --btnh: #f1f5f9; --ink: #0f172a; --line: #e2e8f0; --soft: #e2e8f0; --val: #0f766e; --canvas: #f8fafc; --vessel: #ffffff; --bubble: #f0fdfa; --liquid: #5eead4; --range: #99f6e4; --pipe: #334155; --head: #ffffff; --headink: #1e293b; --headsub: #64748b; --headline: #e2e8f0; --accent: #0d9488; --accentink: #ffffff; --phead: #f1f5f9; --pheadink: #0f766e; }
+        .hmi[data-theme=dark] { color-scheme: dark; --bg: #03080f; --panel: rgba(8,20,34,0.86); --sub: rgba(14,32,52,0.88); --btn: rgba(10,26,44,0.92); --btnh: rgba(20,52,80,0.96); --ink: #d6f6ff; --line: #1d5672; --soft: #12344a; --val: #3be8ff; --canvas: #050d18; --vessel: #0a1a2b; --bubble: #0b2034; --liquid: #0f6e9a; --range: #1b5a78; --pipe: #48c6ec; --head: rgba(4,12,22,0.94); --headink: #e6fbff; --headsub: #7fb6c9; --headline: #38e8ff; --accent: #38e8ff; --accentink: #02131d; --phead: #062a3d; --pheadink: #bff4ff; background-image: radial-gradient(900px 500px at 10% -10%, rgba(56,232,255,.16), transparent 60%), radial-gradient(700px 500px at 100% 0%, rgba(180,108,255,.14), transparent 60%), linear-gradient(rgba(56,232,255,.045) 1px, transparent 1px), linear-gradient(90deg, rgba(56,232,255,.045) 1px, transparent 1px); background-size: auto, auto, 36px 36px, 36px 36px; background-attachment: fixed; }
+        .hmi .card { box-shadow: 0 1px 2px rgba(15,23,42,.05), 0 10px 26px -18px rgba(15,23,42,.35); }
+        .hmi[data-theme=dark] .card { box-shadow: 0 0 0 1px rgba(56,232,255,.08), 0 14px 40px -18px rgba(56,232,255,.45); }
+        .hmi[data-theme=dark] .pop, .hmi[data-theme=dark] section.card { backdrop-filter: blur(6px); }
+        .hmi[data-theme=dark] header.top { box-shadow: 0 0 28px rgba(56,232,255,.22); backdrop-filter: blur(6px); }
+        .hmi[data-theme=dark] h1 { text-shadow: 0 0 14px rgba(56,232,255,.6); }
+        .hmi[data-theme=dark] .tag { box-shadow: 0 0 14px rgba(56,232,255,.35); }
+        .hmi[data-theme=dark] .glow { filter: drop-shadow(0 0 3px rgba(72,198,236,.7)); }
+        .hmi[data-theme=dark] .phead { background: linear-gradient(90deg, #06324a, #0b1c33); border-bottom: 1px solid rgba(56,232,255,.35); }
+        .hmi[data-theme=dark] button[aria-pressed=true] { box-shadow: 0 0 14px rgba(56,232,255,.55); }
         @keyframes pop { from { opacity: 0; transform: translateX(24px) scale(.96); } }
         .pop { animation: pop .35s ease-out backwards; }
         @keyframes sig { to { stroke-dashoffset: -24; } }
@@ -613,18 +1199,19 @@ export default function HMIDashboard() {
         @media (prefers-reduced-motion: reduce) { .pop, .sig { animation: none; } }
       `}</style>
 
-      <header className="flex flex-wrap items-center justify-between gap-3 bg-[#2b3338] text-white px-4 py-3 border-b-4 border-[#d9a404]">
+      <header className="top mx-3 mt-3 md:mx-6 md:mt-6 flex flex-wrap items-center justify-between gap-3 bg-[var(--head)] text-[var(--headink)] px-6 py-4 border border-[var(--headline)] rounded shadow-sm">
         <div>
-          <h1 className="text-xl font-bold">Unit-01 Main Separator V-101</h1>
-          <p className="text-xs text-[#c9ced1]">Data simulasi, diperbarui {lastRefetched ? lastRefetched.toLocaleTimeString('id-ID') : '...'}</p>
+          <h1 className="text-sm font-sans font-bold tracking-wider uppercase">Unit-01 Main Separator <span className="text-[var(--val)]">V-101</span></h1>
+          <p className="text-xs text-[var(--headsub)]">Data simulasi, diperbarui {lastRefetched ? lastRefetched.toLocaleTimeString('id-ID') : '...'}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           {(['3d', '2d'] as ViewMode[]).map((m) => (
             <button key={m} type="button" aria-pressed={viewMode === m} onClick={() => setViewMode(m)}
-              className={`${BTN} ${viewMode === m ? '!bg-[#d9a404]' : ''}`}>
+              className={`${BTN} ${viewMode === m ? '!bg-[var(--accent)] !text-[var(--accentink)] !border-[var(--accent)]' : ''}`}>
               {m === '3d' ? 'Tampilan 3D' : 'P&ID 2D'}
             </button>
           ))}
+          <AiSummary dark={dark} pageKey="hmi-vessel" pageName="Unit-01 Main Separator V-101" getSnapshot={getSnapshot} />
           <button type="button" onClick={toggleTheme} className={`${BTN} ml-3`}>
             {dark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             {dark ? 'Tema terang' : 'Tema gelap'}
@@ -641,16 +1228,16 @@ export default function HMIDashboard() {
         </div>
       </header>
 
-      <div role="status" className={`px-4 py-1.5 text-sm font-semibold ${alarms.length || error ? 'bg-[#ffc43d] text-[#1c2226]' : 'bg-[var(--sub)]'}`}>
+      <div role="status" className={`mx-3 md:mx-6 mt-6 rounded border border-[var(--line)] px-4 py-2 text-xs font-bold ${alarms.length || error ? 'bg-[#ffc43d] text-[#1c2226]' : 'bg-[var(--sub)]'}`}>
         {error ??
           (alarms.length
             ? `Alarm aktif: ${alarms.map((k) => `${INST[k].tag} ${alarmOf(k, values[k])} ${values[k]} ${UNIT[k]}`).join(', ')}`
             : 'Tidak ada alarm aktif')}
       </div>
 
-      <main className="p-3 space-y-3">
-        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_340px] lg:h-[760px]">
-          <div className="border border-[var(--line)] min-w-0 min-h-0">
+      <main className="p-3 md:p-6 space-y-6">
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:h-[760px]">
+          <div className="card border border-[var(--line)] min-w-0 min-h-0 rounded overflow-hidden">
             {viewMode === '3d' ? <Vessel3D values={values} dark={dark} onSelect={open} /> : <PID2D values={values} onSelect={open} />}
           </div>
           <aside className="flex flex-col gap-2 overflow-y-auto min-h-0">
@@ -668,9 +1255,9 @@ export default function HMIDashboard() {
           </aside>
         </div>
 
-        <section className="bg-[var(--panel)] border border-[var(--line)] overflow-x-auto">
-          <h2 className="px-3 py-2 text-sm font-semibold bg-[var(--sub)]">Log proses, 8 data terbaru dari {timeline.length}</h2>
-          <table className="w-full text-sm tabular-nums">
+        <section className="card bg-[var(--panel)] border border-[var(--line)] overflow-x-auto rounded">
+          <h2 className="px-4 py-3 text-xs font-bold uppercase tracking-wider text-[var(--val)] bg-[var(--sub)] border-b border-[var(--line)]">Log proses, 8 data terbaru dari {timeline.length}</h2>
+          <table className="w-full text-xs tabular-nums">
             <thead>
               <tr className="text-left">
                 <th className="px-3 py-1">Waktu</th>

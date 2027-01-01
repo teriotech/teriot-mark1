@@ -3,15 +3,13 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer,
   BarChart, Bar, Cell
 } from "recharts";
 
-// =====================================================================
-// TIPE DATA
-// =====================================================================
-// Field utama sama dengan response API. Field opsional = detail simulasi.
 interface MachineData {
   id: number;
   machine_no: string;
@@ -19,10 +17,10 @@ interface MachineData {
   product_name: string;
   user: string;
   timestamp?: string;
-  seq_rawmat?: number;  // detik
-  seq_welding?: number; // detik
-  seq_finish?: number;  // detik
-  idle?: number;        // detik (mesin berhenti)
+  seq_rawmat?: number;
+  seq_welding?: number;
+  seq_finish?: number;
+  idle?: number;
   weld_points?: number;
 }
 
@@ -30,9 +28,6 @@ type Status = "Good" | "Slow Speed" | "Downtime";
 type DataSource = "sim" | "api";
 type ViewMode = "2d" | "3d";
 
-// =====================================================================
-// ATURAN CYCLE TIME (sama dengan kode referensi)
-// =====================================================================
 const classify = (cycleTime: number): Status =>
   cycleTime > 60 ? "Downtime" : cycleTime >= 10 ? "Slow Speed" : "Good";
 
@@ -42,9 +37,6 @@ const STATUS_COLOR: Record<Status, string> = {
   Downtime: "#e11d48",
 };
 
-// true  = cycle time dihitung terhadap record sebelumnya DARI MESIN YANG SAMA
-// false = persis kode referensi (record sebelumnya, mesin apa pun)
-// Hasil keduanya identik jika hanya satu mesin yang dipilih.
 const CYCLE_PER_MACHINE = true;
 
 const MAX_CHART_POINTS = 120;
@@ -52,7 +44,6 @@ const MAX_ALERTS = 100;
 const MAX_TABLE_ROWS = 50;
 const POWER_COST_PER_HOUR = 500000;
 
-// Fungsi untuk mengubah detik menjadi format Jam, Menit, Detik
 const formatDuration = (totalSeconds: number) => {
   const h = Math.floor(totalSeconds / 3600);
   const m = Math.floor((totalSeconds % 3600) / 60);
@@ -66,25 +57,20 @@ const formatDuration = (totalSeconds: number) => {
   return parts.join(" ");
 };
 
-// =====================================================================
-// SIMULASI DATA
-// =====================================================================
 const MACHINES = ["ARM-WELD-01", "ARM-WELD-02", "ARM-WELD-03"];
 const PRODUCTS = ["Door Panel RH", "Door Panel LH", "Hood Inner", "Roof Panel", "Floor Panel"];
-// Shift 1: 06-14, Shift 2: 14-22, Shift 3: 22-06 (satu operator per cell)
 const OPERATORS = [
   ["Budi", "Siti", "Joko"],
   ["Agus", "Dewi", "Rina"],
   ["Rizky", "Andi", "Fajar"],
 ];
-const LOT_SIZE = 250;     // ganti model setiap 250 pcs
+const LOT_SIZE = 250;
 const WELD_POINTS = 8;
-const MOTION_DOWNTIME = 8; // detik gerak robot pada cycle yang kena downtime
-const SEQ_SPLIT = [0.32, 0.42, 0.26]; // porsi: ambil rawmat, welding, finish
+const MOTION_DOWNTIME = 8;
+const SEQ_SPLIT = [0.32, 0.42, 0.26];
 
 const pad = (n: number, w = 2) => String(n).padStart(w, "0");
 const dateKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-// Timestamp waktu lokal (tanpa "Z") supaya filter tanggal & jam konsisten
 const toLocalISO = (ms: number) => {
   const d = new Date(ms);
   return `${dateKey(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`;
@@ -98,7 +84,6 @@ const operatorFor = (ms: number, machineIdx: number) => {
 const productFor = (count: number, machineIdx: number) =>
   PRODUCTS[(Math.floor(count / LOT_SIZE) + machineIdx) % PRODUCTS.length];
 
-// Random dengan seed: data tanggal yang sama selalu sama
 const seededRandom = (text: string) => {
   let a = 2166136261;
   for (let i = 0; i < text.length; i++) a = Math.imul(a ^ text.charCodeAt(i), 16777619);
@@ -110,7 +95,6 @@ const seededRandom = (text: string) => {
   };
 };
 
-// Distribusi: 90% Good (6.5-9.5s), 8.5% Slow (10-40s), 1.5% Downtime
 const sampleDuration = (rnd: () => number, maxDowntime = 300) => {
   const r = rnd();
   if (r < 0.9) return 6.5 + rnd() * 3;
@@ -137,7 +121,6 @@ const makeRecord = (
   };
 };
 
-// Jalankan produksi satu hari untuk satu mesin (24 jam, 3 shift)
 const walkDay = (
   key: string, machineIdx: number, endMs: number,
   onRecord?: (ms: number, duration: number, count: number) => void
@@ -158,7 +141,6 @@ const walkDay = (
   return count;
 };
 
-// Histori satu hari (hari ini = sampai halaman dibuka)
 const simDayRecords = (key: string, sessionStart: number): MachineData[] => {
   const sessionKey = dateKey(new Date(sessionStart));
   if (!key || key > sessionKey) return [];
@@ -169,7 +151,6 @@ const simDayRecords = (key: string, sessionStart: number): MachineData[] => {
       rows.push(makeRecord(m, ms, dur, c));
       last = ms;
     });
-    // record "jangkar" agar cycle live pertama dihitung dari saat halaman dibuka
     if (key === sessionKey) {
       const gap = last ? Math.min((sessionStart - last) / 1000, 9) : 8;
       rows.push(makeRecord(m, sessionStart, gap, count + 1));
@@ -178,12 +159,11 @@ const simDayRecords = (key: string, sessionStart: number): MachineData[] => {
   return rows.sort((a, b) => a.id - b.id);
 };
 
-// ---------- Engine produksi live ----------
 interface LiveCycle {
   startMs: number;
-  motionS: number;  // lama gerak robot
-  stallAtS: number; // detik ke berapa robot berhenti (fault)
-  stallS: number;   // lama berhenti
+  motionS: number;
+  stallAtS: number;
+  stallS: number;
   pausedMs: number;
   pausedAt: number | null;
   count: number;
@@ -208,10 +188,9 @@ const newCycle = (startMs: number, count: number, forceSlow = false): LiveCycle 
 const cycleElapsed = (c: LiveCycle, now: number) =>
   Math.max(0, ((c.pausedAt ?? now) - c.startMs - c.pausedMs) / 1000);
 
-// State yang dibaca animasi 3D
 interface CellState {
-  phase: number;   // 0..1 posisi dalam 3 sequence
-  elapsed: number; // detik
+  phase: number;
+  elapsed: number;
   stalled: boolean;
   paused: boolean;
   count: number;
@@ -243,14 +222,11 @@ const sequenceOf = (phase: number) =>
   phase < SEQ_SPLIT[0] ? 0 : phase < SEQ_SPLIT[0] + SEQ_SPLIT[1] ? 1 : 2;
 const SEQ_NAMES = ["Ambil Rawmat", "Welding", "Finish"];
 
-// =====================================================================
-// THREE.JS : ROBOT, CELL, ANIMASI
-// =====================================================================
 const PART_T = 0.07;
-const PART_TOP = 1.02;          // tinggi permukaan part di jig
+const PART_TOP = 1.02;
 const RACK_Y = 0.6;
-const L1 = 1.7;                 // panjang upper arm
-const L2 = 1.6;                 // panjang forearm
+const L1 = 1.7;
+const L2 = 1.6;
 const SHOULDER_Y = 1.2;
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const RAW = V(-2.5, PART_TOP, -0.9);
@@ -285,12 +261,9 @@ const up = (v: THREE.Vector3, y = 2.15) => V(v.x, y, v.z);
 const handlingKeys = (finishTopY: number): Keyframe[] => {
   const fin = V(FIN.x, finishTopY, FIN.z);
   return [
-    // Sequence 1: ambil rawmat -> taruh di jig
     [0, HOME_H], [0.07, up(RAW)], [0.125, RAW], [0.155, RAW], [0.2, up(RAW)],
     [0.265, up(JIG)], [0.31, JIG], [0.33, JIG], [0.4, HOME_H],
-    // Sequence 2: menunggu welding
     [0.73, HOME_H],
-    // Sequence 3: angkat hasil -> pallet finish
     [0.775, up(JIG)], [0.81, JIG], [0.83, JIG], [0.865, up(JIG)],
     [0.925, up(fin)], [0.955, fin], [0.97, fin], [1, HOME_H],
   ];
@@ -307,54 +280,211 @@ const weldKeys = (): Keyframe[] => {
   return keys;
 };
 
-const std = (color: string, metalness = 0.35, roughness = 0.55) =>
-  new THREE.MeshStandardMaterial({ color, metalness, roughness });
+const rbox = (w: number, h: number, d: number, r = 0.03, s = 2) =>
+  new RoundedBoxGeometry(w, h, d, s, Math.max(0.002, Math.min(r, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001)));
+
+const std = (color: string, metalness = 0.35, roughness = 0.55, extra: THREE.MeshStandardMaterialParameters = {}) =>
+  new THREE.MeshStandardMaterial({ color, metalness, roughness, ...extra });
+
+const paint = (color: string) =>
+  new THREE.MeshPhysicalMaterial({ color, metalness: 0.18, roughness: 0.34, clearcoat: 0.85, clearcoatRoughness: 0.16 });
 
 const addMesh = (
   parent: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material,
-  x = 0, y = 0, z = 0
+  x = 0, y = 0, z = 0, shadow = true
 ) => {
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.set(x, y, z);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
+  mesh.castShadow = shadow;
+  mesh.receiveShadow = shadow;
   parent.add(mesh);
   return mesh;
 };
 
-// Robot 6-axis (disederhanakan) dengan inverse kinematics, tool selalu menghadap bawah
-const buildRobot = (color: string, base: THREE.Vector3, toolLength: number) => {
-  const paint = std(color, 0.3, 0.45);
-  const dark = std("#1f2937", 0.6, 0.4);
+const canvasTexture = (size: number, draw: (g: CanvasRenderingContext2D, s: number) => void) => {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  draw(canvas.getContext("2d")!, size);
+  return new THREE.CanvasTexture(canvas);
+};
+
+const glowTexture = () =>
+  canvasTexture(64, (g, s) => {
+    const r = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+    r.addColorStop(0, "rgba(255,255,255,1)");
+    r.addColorStop(0.2, "rgba(255,255,255,0.6)");
+    r.addColorStop(0.5, "rgba(255,255,255,0.15)");
+    r.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = r;
+    g.fillRect(0, 0, s, s);
+  });
+
+const floorTexture = () => {
+  const t = canvasTexture(512, (g, s) => {
+    g.fillStyle = "#dcdcdc";
+    g.fillRect(0, 0, s, s);
+    const img = g.getImageData(0, 0, s, s);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const n = (Math.random() - 0.5) * 20;
+      img.data[i] += n;
+      img.data[i + 1] += n;
+      img.data[i + 2] += n;
+    }
+    g.putImageData(img, 0, 0);
+    g.strokeStyle = "rgba(0,0,0,0.16)";
+    g.lineWidth = 3;
+    for (let i = 0; i <= s; i += s / 2) {
+      g.beginPath(); g.moveTo(i, 0); g.lineTo(i, s); g.stroke();
+      g.beginPath(); g.moveTo(0, i); g.lineTo(s, i); g.stroke();
+    }
+  });
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+};
+
+const wireTexture = () => {
+  const t = canvasTexture(128, (g, s) => {
+    g.clearRect(0, 0, s, s);
+    g.strokeStyle = "#ffffff";
+    g.lineWidth = 6;
+    for (let i = 0; i <= s; i += s / 4) {
+      g.beginPath(); g.moveTo(i, 0); g.lineTo(i, s); g.stroke();
+      g.beginPath(); g.moveTo(0, i); g.lineTo(s, i); g.stroke();
+    }
+  });
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(4, 4);
+  return t;
+};
+
+const roundRect = (g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => {
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+};
+
+const buildPartGeometry = () => {
+  const shape = new THREE.Shape();
+  shape.moveTo(-0.85, 0.55);
+  shape.lineTo(0.85, 0.55);
+  shape.lineTo(0.85, -0.45);
+  shape.lineTo(0.75, -0.55);
+  shape.lineTo(-0.35, -0.55);
+  shape.lineTo(-0.85, -0.05);
+  shape.closePath();
+  const win = new THREE.Path();
+  win.moveTo(-0.6, -0.07);
+  win.lineTo(0.68, -0.07);
+  win.lineTo(0.68, -0.39);
+  win.lineTo(-0.28, -0.39);
+  win.closePath();
+  shape.holes.push(win);
+  const bevel = 0.004;
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: PART_T - 0.008 - bevel * 2, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 1,
+  });
+  geo.rotateX(Math.PI / 2);
+  geo.translate(0, -bevel, 0);
+  return geo;
+};
+
+const makeLabel = (text: string) => {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 112;
+  const ctx = canvas.getContext("2d")!;
+  roundRect(ctx, 6, 6, 500, 100, 22);
+  ctx.fillStyle = "rgba(8,15,30,0.88)";
+  ctx.fill();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = "#22d3ee";
+  ctx.stroke();
+  ctx.fillStyle = "#cffafe";
+  ctx.font = "bold 44px ui-monospace, Menlo, monospace";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, 256, 58);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false }));
+  sprite.scale.set(1.25, 0.273, 1);
+  return sprite;
+};
+
+const CAMERA_VIEWS: Record<string, [number, number, number]> = {
+  Iso: [5.6, 5.0, 5.4],
+  Atas: [0, 9.5, 0.01],
+  Samping: [8.2, 2.8, 0.01],
+};
+
+type RobotMats = { dark: THREE.Material; metal: THREE.Material; rubber: THREE.Material; neon: THREE.Material };
+
+const buildRobot = (body: THREE.Material, base: THREE.Vector3, toolLength: number, m: RobotMats) => {
   const root = new THREE.Group();
   root.position.copy(base);
 
-  addMesh(root, new THREE.CylinderGeometry(0.42, 0.52, 0.3, 32), dark, 0, 0.15);
+  addMesh(root, rbox(1.1, 0.08, 1.1, 0.03), m.dark, 0, 0.04);
+  const boltGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.03, 10);
+  [-0.44, 0.44].forEach((x) => [-0.44, 0.44].forEach((z) => addMesh(root, boltGeo, m.metal, x, 0.095, z)));
+  addMesh(root, new THREE.CylinderGeometry(0.42, 0.48, 0.24, 40), body, 0, 0.2);
+  addMesh(root, new THREE.CylinderGeometry(0.44, 0.44, 0.035, 40), m.dark, 0, 0.335);
+  const baseRing = addMesh(root, new THREE.TorusGeometry(0.565, 0.012, 8, 64), m.neon, 0, 0.02, 0, false);
+  baseRing.rotation.x = Math.PI / 2;
+
   const turret = new THREE.Group();
   root.add(turret);
-  addMesh(turret, new THREE.CylinderGeometry(0.3, 0.36, 0.8, 24), paint, 0, 0.7);
+  addMesh(turret, new THREE.CylinderGeometry(0.36, 0.4, 0.36, 36), body, 0, 0.53);
+  addMesh(turret, rbox(0.66, 0.26, 0.6, 0.08), body, 0, 0.8);
+  [-0.26, 0.26].forEach((x) => addMesh(turret, rbox(0.12, 0.62, 0.5, 0.05), body, x, 1.1, 0));
+  const turretRing = addMesh(turret, new THREE.TorusGeometry(0.385, 0.01, 8, 48), m.neon, 0, 0.72, 0, false);
+  turretRing.rotation.x = Math.PI / 2;
+
+  const motor = (parent: THREE.Object3D, r: number, len: number, x: number, y: number, z: number, axis: "x" | "z") => {
+    const can = addMesh(parent, new THREE.CylinderGeometry(r, r, len, 24), m.dark, x, y, z);
+    const sign = axis === "x" ? Math.sign(x) || 1 : Math.sign(z) || 1;
+    const cap = addMesh(parent, new THREE.CylinderGeometry(r * 0.8, r * 0.8, 0.04, 24), m.metal,
+      axis === "x" ? x + sign * (len / 2 + 0.02) : x, y, axis === "z" ? z + sign * (len / 2 + 0.02) : z);
+    [can, cap].forEach((o) => (axis === "x" ? (o.rotation.z = Math.PI / 2) : (o.rotation.x = Math.PI / 2)));
+  };
+  motor(turret, 0.11, 0.32, 0, 0.8, -0.44, "z");
+  motor(turret, 0.15, 0.22, 0.43, SHOULDER_Y, 0, "x");
 
   const joint = (parent: THREE.Object3D, radius: number, width: number) => {
-    const m = addMesh(parent, new THREE.CylinderGeometry(radius, radius, width, 24), dark);
-    m.rotation.z = Math.PI / 2;
+    const j = addMesh(parent, new THREE.CylinderGeometry(radius, radius, width, 28), m.dark);
+    j.rotation.z = Math.PI / 2;
   };
 
   const shoulder = new THREE.Group();
   shoulder.position.y = SHOULDER_Y;
   turret.add(shoulder);
-  joint(shoulder, 0.24, 0.55);
-  addMesh(shoulder, new THREE.BoxGeometry(0.26, L1, 0.3), paint, 0, L1 / 2);
+  joint(shoulder, 0.2, 0.4);
+  addMesh(shoulder, rbox(0.24, L1 + 0.1, 0.34, 0.07), body, 0, L1 / 2);
+  addMesh(shoulder, rbox(0.03, L1 * 0.55, 0.16, 0.012), m.dark, 0.122, L1 / 2);
+  addMesh(shoulder, rbox(0.012, L1 * 0.5, 0.02, 0.004), m.neon, 0.14, L1 / 2, 0, false);
+  const cable = new THREE.CatmullRomCurve3([V(-0.14, 0.15, -0.1), V(-0.23, L1 * 0.5, -0.21), V(-0.14, L1 - 0.15, -0.1)]);
+  addMesh(shoulder, new THREE.TubeGeometry(cable, 20, 0.032, 8), m.rubber);
 
   const elbow = new THREE.Group();
   elbow.position.y = L1;
   shoulder.add(elbow);
-  joint(elbow, 0.19, 0.46);
-  addMesh(elbow, new THREE.BoxGeometry(0.2, L2, 0.22), paint, 0, L2 / 2);
+  joint(elbow, 0.17, 0.42);
+  addMesh(elbow, rbox(0.32, 0.5, 0.36, 0.09), body, 0, 0.1);
+  motor(elbow, 0.1, 0.2, -0.27, 0.05, 0, "x");
+  addMesh(elbow, new THREE.CylinderGeometry(0.085, 0.115, L2 - 0.5, 28), body, 0, 0.3 + (L2 - 0.5) / 2);
+  addMesh(elbow, new THREE.CylinderGeometry(0.1, 0.1, 0.16, 24), body, 0, L2 - 0.22);
+  [-0.12, 0.12].forEach((x) => addMesh(elbow, rbox(0.05, 0.24, 0.17, 0.02), body, x, L2 - 0.03, 0));
 
   const wrist = new THREE.Group();
   wrist.position.y = L2;
   elbow.add(wrist);
-  joint(wrist, 0.11, 0.3);
+  joint(wrist, 0.085, 0.19);
+  addMesh(wrist, new THREE.CylinderGeometry(0.08, 0.08, 0.05, 24), m.metal, 0, 0.04);
 
   const tool = new THREE.Group();
   wrist.add(tool);
@@ -372,67 +502,34 @@ const buildRobot = (color: string, base: THREE.Vector3, toolLength: number) => {
     shoulder.rotation.x = q1;
     elbow.rotation.x = q2;
     wrist.rotation.x = Math.PI - q1 - q2;
-    tool.rotation.y = yaw; // gripper tetap sejajar part
+    tool.rotation.y = yaw;
   };
 
-  return { root, tool, moveTo };
-};
-
-// Panel pintu mobil, origin di permukaan atas
-const buildPartGeometry = () => {
-  const shape = new THREE.Shape();
-  shape.moveTo(-0.85, 0.55);
-  shape.lineTo(0.85, 0.55);
-  shape.lineTo(0.85, -0.45);
-  shape.lineTo(0.75, -0.55);
-  shape.lineTo(-0.35, -0.55);
-  shape.lineTo(-0.85, -0.05);
-  shape.closePath();
-  const win = new THREE.Path();
-  win.moveTo(-0.6, -0.07);
-  win.lineTo(0.68, -0.07);
-  win.lineTo(0.68, -0.39);
-  win.lineTo(-0.28, -0.39);
-  win.closePath();
-  shape.holes.push(win);
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: PART_T - 0.008, bevelEnabled: false });
-  geo.rotateX(Math.PI / 2);
-  return geo;
-};
-
-const makeLabel = (text: string) => {
-  const canvas = document.createElement("canvas");
-  canvas.width = 512;
-  canvas.height = 96;
-  const ctx = canvas.getContext("2d")!;
-  ctx.fillStyle = "rgba(15,23,42,0.85)";
-  ctx.fillRect(0, 0, 512, 96);
-  ctx.fillStyle = "#5eead4";
-  ctx.font = "bold 42px monospace";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(text, 256, 50);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture }));
-  sprite.scale.set(1.25, 0.235, 1);
-  return sprite;
-};
-
-const CAMERA_VIEWS: Record<string, [number, number, number]> = {
-  Iso: [5.6, 5.0, 5.4],
-  Atas: [0, 9.5, 0.01],
-  Samping: [8.2, 2.8, 0.01],
+  return { root, elbow, tool, moveTo };
 };
 
 function createRobotCell(container: HTMLDivElement) {
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.domElement.style.display = "block";
   container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
+  const bg = new THREE.Color("#eef2f6");
+  scene.background = bg;
+  const fog = new THREE.Fog("#eef2f6", 16, 34);
+  scene.fog = fog;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const room = new RoomEnvironment();
+  const envTex = pmrem.fromScene(room, 0.04).texture;
+  (room as unknown as { dispose?: () => void }).dispose?.();
+  pmrem.dispose();
+  scene.environment = envTex;
+
   const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
   camera.position.set(...CAMERA_VIEWS.Iso);
   const controls = new OrbitControls(camera, renderer.domElement);
@@ -442,49 +539,123 @@ function createRobotCell(container: HTMLDivElement) {
   controls.minDistance = 3;
   controls.maxDistance = 18;
 
-  scene.add(new THREE.HemisphereLight("#ffffff", "#64748b", 1.6));
-  const sun = new THREE.DirectionalLight("#ffffff", 1.7);
-  sun.position.set(4, 8, 3);
+  const hemi = new THREE.HemisphereLight("#ffffff", "#8a96a8", 0.75);
+  const sun = new THREE.DirectionalLight("#fff6ea", 2.6);
+  sun.position.set(4, 9, 4);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024);
-  Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6 });
-  scene.add(sun);
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -6.5, right: 6.5, top: 6.5, bottom: -6.5, near: 1, far: 25 });
+  sun.shadow.bias = -0.0003;
+  sun.shadow.normalBias = 0.02;
+  const rimA = new THREE.PointLight("#22d3ee", 30, 14);
+  rimA.position.set(-4.5, 3.2, 3);
+  const rimB = new THREE.PointLight("#a855f7", 26, 14);
+  rimB.position.set(4.5, 3.2, -3);
+  rimA.visible = rimB.visible = false;
+  scene.add(hemi, sun, rimA, rimB);
 
-  // Lantai + grid
-  const floorMat = std("#e2e8f0", 0, 0.95);
-  const floor = addMesh(scene, new THREE.PlaneGeometry(10, 8), floorMat);
+  const glowTex = glowTexture();
+  const neon = new THREE.MeshBasicMaterial({ color: "#22d3ee", visible: false });
+  const neonViolet = new THREE.MeshBasicMaterial({ color: "#a855f7", visible: false });
+
+  const floorTex = floorTexture();
+  floorTex.repeat.set(14 / 2.4, 11 / 2.4);
+  const floorMat = std("#c9d0d8", 0.05, 0.78, { map: floorTex });
+  const floor = addMesh(scene, new THREE.PlaneGeometry(14, 11), floorMat, 0, 0, 0);
   floor.rotation.x = -Math.PI / 2;
   floor.castShadow = false;
-  const grid = new THREE.GridHelper(10, 20, "#ffffff", "#ffffff");
-  grid.scale.z = 0.8;
-  grid.position.y = 0.003;
+  const grid = new THREE.GridHelper(14, 28, "#22d3ee", "#0e7490");
+  grid.scale.z = 11 / 14;
+  grid.position.y = 0.004;
   const gridMat = grid.material as THREE.LineBasicMaterial;
-  gridMat.vertexColors = false;
+  gridMat.transparent = true;
+  gridMat.opacity = 0.28;
+  grid.visible = false;
   scene.add(grid);
 
-  // Garis area aman + pagar pengaman
-  const yellow = std("#eab308", 0.1, 0.7);
-  [-3.7, 3.3].forEach((z) => addMesh(scene, new THREE.BoxGeometry(8.4, 0.01, 0.08), yellow, 0, 0.008, z));
-  [-4.2, 4.2].forEach((x) => addMesh(scene, new THREE.BoxGeometry(0.08, 0.01, 7), yellow, x, 0.008, -0.2));
-  const post = new THREE.BoxGeometry(0.08, 1.5, 0.08);
-  for (let x = -4.5; x <= 4.5; x += 1.5) addMesh(scene, post, yellow, x, 0.75, -3.85);
-  [0.55, 1.45].forEach((y) => addMesh(scene, new THREE.BoxGeometry(9.1, 0.05, 0.05), yellow, 0, y, -3.85));
+  const yellow = paint("#e5b30c");
+  const steel = std("#7b8794", 0.85, 0.3);
+  const darkSteel = std("#2c3440", 0.7, 0.38);
+  const metal = std("#a9b4bf", 0.95, 0.22);
+  const alu = std("#cfd6dd", 0.9, 0.28);
+  const rubber = std("#16191f", 0.05, 0.85);
 
-  // Meja rawmat, jig welding, pallet finish
-  const steel = std("#64748b", 0.7, 0.35);
-  const wood = std("#b45309", 0.05, 0.85);
-  const table = (x: number, z: number, h: number, w: number, d: number, mat: THREE.Material) => {
-    addMesh(scene, new THREE.BoxGeometry(w, 0.08, d), mat, x, h - 0.04, z);
-    [-1, 1].forEach((sx) => [-1, 1].forEach((sz) =>
-      addMesh(scene, new THREE.BoxGeometry(0.1, h - 0.08, 0.1), steel,
-        x + sx * (w / 2 - 0.1), (h - 0.08) / 2, z + sz * (d / 2 - 0.1))));
+  [-3.7, 3.3].forEach((z) => {
+    addMesh(scene, new THREE.BoxGeometry(8.4, 0.01, 0.08), yellow, 0, 0.006, z, false).receiveShadow = true;
+    addMesh(scene, new THREE.BoxGeometry(8.4, 0.012, 0.03), neon, 0, 0.012, z, false);
+  });
+  [-4.2, 4.2].forEach((x) => {
+    addMesh(scene, new THREE.BoxGeometry(0.08, 0.01, 7), yellow, x, 0.006, -0.2, false).receiveShadow = true;
+    addMesh(scene, new THREE.BoxGeometry(0.03, 0.012, 7), neon, x, 0.012, -0.2, false);
+  });
+
+  const wireMat = std("#1f2937", 0.6, 0.45, { alphaMap: wireTexture(), alphaTest: 0.5, side: THREE.DoubleSide });
+  const postGeo = rbox(0.08, 1.8, 0.08, 0.015);
+  const footGeo = rbox(0.18, 0.02, 0.18, 0.005);
+  const panelGeo = new THREE.PlaneGeometry(1.38, 1.5);
+  const railGeo = rbox(1.42, 0.04, 0.04, 0.01);
+  const post = (x: number, z: number) => {
+    addMesh(scene, postGeo, yellow, x, 0.9, z);
+    addMesh(scene, footGeo, darkSteel, x, 0.01, z);
   };
-  table(RAW.x, RAW.z, RACK_Y, 2, 1.35, steel);
-  table(FIN.x, FIN.z, RACK_Y, 2, 1.35, wood);
-  table(0, 0, PART_TOP - PART_T, 2.05, 1.3, std("#334155", 0.6, 0.4));
-  const clamp = std("#2563eb", 0.4, 0.5);
-  [-0.95, 0.95].forEach((x) => [-0.3, 0.3].forEach((z) =>
-    addMesh(scene, new THREE.BoxGeometry(0.12, 0.14, 0.18), clamp, x, PART_TOP - 0.01, z)));
+  const panel = (x: number, z: number, rot: number) => {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = rot;
+    scene.add(g);
+    addMesh(g, panelGeo, wireMat, 0, 0.9, 0);
+    [0.15, 1.65].forEach((y) => addMesh(g, railGeo, yellow, 0, y, 0));
+  };
+  for (let x = -4.5; x <= 4.5; x += 1.5) post(x, -3.85);
+  for (let x = -3.75; x <= 3.75; x += 1.5) panel(x, -3.85, 0);
+  [-4.5, 4.5].forEach((x) => {
+    [-2.35, -0.85].forEach((z) => post(x, z));
+    [-3.1, -1.6].forEach((z) => panel(x, z, Math.PI / 2));
+  });
+
+  const frameTable = (x: number, z: number, h: number, w: number, d: number, top: THREE.Material) => {
+    addMesh(scene, rbox(w, 0.06, d, 0.02), top, x, h - 0.03, z);
+    const leg = rbox(0.08, h - 0.06, 0.08, 0.012);
+    const foot = new THREE.CylinderGeometry(0.05, 0.06, 0.03, 16);
+    [-1, 1].forEach((sx) => [-1, 1].forEach((sz) => {
+      const lx = x + sx * (w / 2 - 0.1);
+      const lz = z + sz * (d / 2 - 0.1);
+      addMesh(scene, leg, steel, lx, (h - 0.06) / 2, lz);
+      addMesh(scene, foot, darkSteel, lx, 0.015, lz);
+    }));
+    [-1, 1].forEach((s) => {
+      addMesh(scene, rbox(w - 0.2, 0.05, 0.05, 0.01), steel, x, 0.16, z + s * (d / 2 - 0.1));
+      addMesh(scene, rbox(0.05, 0.05, d - 0.2, 0.01), steel, x + s * (w / 2 - 0.1), 0.16, z);
+    });
+    addMesh(scene, new THREE.BoxGeometry(w, 0.014, 0.014), neon, x, h - 0.03, z + d / 2 + 0.008, false);
+  };
+
+  frameTable(RAW.x, RAW.z, RACK_Y, 2, 1.35, steel);
+  const guide = rbox(0.04, 0.5, 0.04, 0.008);
+  [-0.93, 0.93].forEach((dx) => [-0.63, 0.63].forEach((dz) => addMesh(scene, guide, yellow, RAW.x + dx, RACK_Y + 0.25, RAW.z + dz)));
+
+  const palletH = 0.124;
+  frameTable(FIN.x, FIN.z, RACK_Y - palletH, 2, 1.35, darkSteel);
+  const wood = std("#b98a55", 0, 0.85);
+  const woodDark = std("#8a6238", 0, 0.9);
+  const topBoard = rbox(1.9, 0.022, 0.2, 0.006);
+  const block = rbox(0.14, 0.08, 0.14, 0.01);
+  const bottomBoard = rbox(1.9, 0.022, 0.14, 0.006);
+  [-0.52, -0.26, 0, 0.26, 0.52].forEach((dz) => addMesh(scene, topBoard, wood, FIN.x, RACK_Y - 0.011, FIN.z + dz));
+  [-0.85, 0, 0.85].forEach((dx) => [-0.5, 0, 0.5].forEach((dz) => addMesh(scene, block, woodDark, FIN.x + dx, RACK_Y - 0.062, FIN.z + dz)));
+  [-0.5, 0, 0.5].forEach((dz) => addMesh(scene, bottomBoard, wood, FIN.x, RACK_Y - 0.113, FIN.z + dz));
+
+  frameTable(0, 0, PART_TOP - PART_T, 2.05, 1.3, std("#3b4654", 0.75, 0.35));
+  const clampMat = paint("#2563eb");
+  const gripMat = std("#dc2626", 0.1, 0.5);
+  [-1, 1].forEach((sx) => [-0.3, 0.3].forEach((z) => {
+    const x = sx * 0.95;
+    addMesh(scene, rbox(0.16, 0.08, 0.16, 0.02), clampMat, x, PART_TOP - 0.03, z);
+    addMesh(scene, rbox(0.2, 0.035, 0.05, 0.01), clampMat, x - sx * 0.08, PART_TOP + 0.03, z);
+    const handle = addMesh(scene, new THREE.CylinderGeometry(0.018, 0.018, 0.22, 10), gripMat, x + sx * 0.08, PART_TOP + 0.09, z);
+    handle.rotation.z = sx * 0.9;
+    addMesh(scene, new THREE.CylinderGeometry(0.025, 0.025, 0.03, 12), rubber, x - sx * 0.16, PART_TOP + 0.005, z);
+  }));
 
   ([["1 RAWMAT", RAW.x, 1.75, RAW.z - 0.7], ["2 WELDING", 0, 0.35, 0.75], ["3 FINISH", FIN.x, 1.75, FIN.z - 0.7]] as const)
     .forEach(([text, x, y, z]) => {
@@ -493,81 +664,150 @@ function createRobotCell(container: HTMLDivElement) {
       scene.add(label);
     });
 
-  // Lampu tower (hijau / kuning / merah)
-  addMesh(scene, new THREE.CylinderGeometry(0.04, 0.04, 2, 12), steel, 1.5, 1, -3.1);
-  const lamps = (["#22c55e", "#f59e0b", "#ef4444"] as const).map((color, i) => {
-    const mat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.05 });
-    addMesh(scene, new THREE.CylinderGeometry(0.13, 0.13, 0.18, 20), mat, 1.5, 2.1 + i * 0.2, -3.1);
-    return mat;
-  });
+  const cab = std("#d7dce2", 0.4, 0.45);
+  const cabinet = new THREE.Group();
+  cabinet.position.set(-3.2, 0, -3.35);
+  scene.add(cabinet);
+  addMesh(cabinet, rbox(0.82, 0.06, 0.57, 0.02), darkSteel, 0, 0.03, 0);
+  addMesh(cabinet, rbox(0.8, 1.5, 0.55, 0.03), cab, 0, 0.81, 0);
+  addMesh(cabinet, rbox(0.74, 1.4, 0.02, 0.008), std("#c4cad1", 0.4, 0.4), 0, 0.81, 0.28);
+  for (let i = 0; i < 6; i++) addMesh(cabinet, rbox(0.4, 0.015, 0.02, 0.005), darkSteel, 0, 0.3 + i * 0.05, 0.295);
+  addMesh(cabinet, rbox(0.03, 0.16, 0.04, 0.008), metal, 0.3, 0.95, 0.3);
+  const mainSwitch = addMesh(cabinet, new THREE.CylinderGeometry(0.06, 0.06, 0.04, 20), gripMat, 0.22, 1.3, 0.3);
+  mainSwitch.rotation.x = Math.PI / 2;
+  addMesh(cabinet, rbox(0.06, 0.04, 0.02, 0.005), std("#22c55e", 0, 0.4, { emissive: "#22c55e", emissiveIntensity: 1.5 }), -0.25, 1.4, 0.295, false);
+  const pendant = addMesh(cabinet, rbox(0.22, 0.3, 0.05, 0.02), darkSteel, 0.44, 1.05, 0.05);
+  pendant.rotation.y = Math.PI / 2;
+  addMesh(cabinet, new THREE.BoxGeometry(0.82, 0.012, 0.012), neonViolet, 0, 1.56, 0.285, false);
 
-  // Robot: handling (gripper vakum) & welding (torch)
-  const handler = buildRobot("#f97316", V(0, 0, -2.15), 0.5);
-  const welder = buildRobot("#facc15", V(0, 0, 2.15), 0.6);
+  const welderBox = new THREE.Group();
+  welderBox.position.set(-3.3, 0, 2.6);
+  scene.add(welderBox);
+  addMesh(welderBox, rbox(0.6, 0.72, 0.85, 0.04), paint("#1d4ed8"), 0, 0.46, 0);
+  addMesh(welderBox, rbox(0.5, 0.22, 0.02, 0.01), darkSteel, 0, 0.62, 0.43);
+  const wheel = new THREE.CylinderGeometry(0.07, 0.07, 0.05, 18);
+  [-0.25, 0.25].forEach((x) => [-0.32, 0.32].forEach((z) => {
+    const w = addMesh(welderBox, wheel, rubber, x, 0.07, z);
+    w.rotation.z = Math.PI / 2;
+  }));
+  const spool = addMesh(welderBox, new THREE.CylinderGeometry(0.2, 0.2, 0.14, 28), darkSteel, 0, 0.94, 0);
+  spool.rotation.z = Math.PI / 2;
+  const coil = addMesh(welderBox, new THREE.CylinderGeometry(0.16, 0.16, 0.12, 28), std("#b87333", 0.9, 0.3), 0, 0.94, 0);
+  coil.rotation.z = Math.PI / 2;
+
+  addMesh(scene, rbox(0.3, 0.03, 0.3, 0.01), darkSteel, 1.5, 0.015, -3.1);
+  addMesh(scene, new THREE.CylinderGeometry(0.025, 0.025, 2, 12), steel, 1.5, 1, -3.1);
+  const sep = new THREE.CylinderGeometry(0.115, 0.115, 0.025, 24);
+  const lens = new THREE.CylinderGeometry(0.11, 0.11, 0.17, 24);
+  addMesh(scene, sep, darkSteel, 1.5, 2.0, -3.1);
+  const lamps = (["#22c55e", "#f59e0b", "#ef4444"] as const).map((color, i) => {
+    const y = 2.1 + i * 0.2;
+    const mat = new THREE.MeshStandardMaterial({
+      color, emissive: color, emissiveIntensity: 0.05, roughness: 0.25, metalness: 0, transparent: true, opacity: 0.92,
+    });
+    addMesh(scene, lens, mat, 1.5, y, -3.1);
+    addMesh(scene, sep, darkSteel, 1.5, y + 0.1, -3.1);
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0,
+    }));
+    glow.scale.setScalar(0.9);
+    glow.position.set(1.5, y, -3.1);
+    scene.add(glow);
+    return { mat, glow, base: new THREE.Color(color) };
+  });
+  addMesh(scene, new THREE.CylinderGeometry(0.08, 0.115, 0.06, 24), darkSteel, 1.5, 2.63, -3.1);
+
+  const handlerPaint = paint("#f26b1d");
+  const welderPaint = paint("#f2c014");
+  const robotMats = { dark: darkSteel, metal, rubber, neon };
+  const handler = buildRobot(handlerPaint, V(0, 0, -2.15), 0.5, robotMats);
+  const welder = buildRobot(welderPaint, V(0, 0, 2.15), 0.6, robotMats);
   scene.add(handler.root, welder.root);
 
-  const metal = std("#334155", 0.8, 0.3);
-  addMesh(handler.tool, new THREE.CylinderGeometry(0.06, 0.06, 0.38, 12), metal, 0, 0.19);
-  addMesh(handler.tool, new THREE.BoxGeometry(1.1, 0.06, 0.08), metal, 0, 0.39);
-  addMesh(handler.tool, new THREE.BoxGeometry(0.08, 0.06, 0.7), metal, 0, 0.39);
-  const cup = new THREE.CylinderGeometry(0.07, 0.085, 0.09, 16);
-  const rubber = std("#111827", 0.1, 0.8);
-  [[-0.5, 0], [0.5, 0], [0, -0.3], [0, 0.3]].forEach(([x, z]) =>
-    addMesh(handler.tool, cup, rubber, x, 0.455, z));
+  addMesh(handler.tool, new THREE.CylinderGeometry(0.055, 0.055, 0.26, 16), metal, 0, 0.15);
+  addMesh(handler.tool, rbox(0.16, 0.08, 0.14, 0.02), darkSteel, 0, 0.3);
+  addMesh(handler.tool, rbox(1.1, 0.05, 0.08, 0.015), alu, 0, 0.37);
+  addMesh(handler.tool, rbox(0.08, 0.05, 0.7, 0.015), alu, 0, 0.37);
+  const stem = new THREE.CylinderGeometry(0.022, 0.022, 0.06, 10);
+  const bellow = new THREE.CylinderGeometry(0.045, 0.045, 0.03, 14);
+  const cup = new THREE.CylinderGeometry(0.08, 0.05, 0.045, 18);
+  [[-0.5, 0], [0.5, 0], [0, -0.3], [0, 0.3]].forEach(([x, z]) => {
+    addMesh(handler.tool, stem, metal, x, 0.42, z);
+    addMesh(handler.tool, bellow, rubber, x, 0.445, z);
+    addMesh(handler.tool, cup, rubber, x, 0.4775, z);
+  });
 
-  addMesh(welder.tool, new THREE.CylinderGeometry(0.09, 0.09, 0.3, 16), metal, 0, 0.15);
-  addMesh(welder.tool, new THREE.CylinderGeometry(0.05, 0.035, 0.22, 16), std("#b87333", 0.9, 0.3), 0, 0.4);
-  addMesh(welder.tool, new THREE.CylinderGeometry(0.018, 0.008, 0.1, 8), metal, 0, 0.55);
+  addMesh(welder.tool, new THREE.CylinderGeometry(0.08, 0.08, 0.12, 20), darkSteel, 0, 0.06);
+  addMesh(welder.tool, rbox(0.14, 0.1, 0.14, 0.02), metal, 0, 0.16);
+  addMesh(welder.tool, new THREE.CylinderGeometry(0.04, 0.045, 0.22, 16), darkSteel, 0, 0.32);
+  addMesh(welder.tool, new THREE.CylinderGeometry(0.035, 0.05, 0.13, 20), std("#b87333", 0.95, 0.28), 0, 0.495);
+  addMesh(welder.tool, new THREE.CylinderGeometry(0.008, 0.014, 0.04, 8), std("#d4a24c", 0.95, 0.3), 0, 0.58);
+  const hose = new THREE.CatmullRomCurve3([V(0, 0.25, -0.04), V(0, 0.1, -0.22), V(0, -0.2, -0.28)]);
+  addMesh(welder.tool, new THREE.TubeGeometry(hose, 12, 0.03, 8), rubber);
+  addMesh(welder.elbow, rbox(0.26, 0.22, 0.3, 0.04), darkSteel, 0, 0.12, -0.34);
+  addMesh(welder.elbow, rbox(0.27, 0.015, 0.012, 0.004), neonViolet, 0, 0.23, -0.19, false);
 
-  // Part aktif + titik las
   const partGeo = buildPartGeometry();
-  const partMat = std("#94a3b8", 0.75, 0.32);
-  const finishedMat = std("#7dd3c0", 0.6, 0.35);
+  const partMat = std("#b8c2cc", 0.85, 0.34);
+  const finishedMat = std("#6fa8a0", 0.55, 0.38);
   const part = new THREE.Group();
   addMesh(part, partGeo, partMat);
   const dotGeo = new THREE.SphereGeometry(0.035, 12, 8);
   const dots = SPOTS.map(([x, z]) => {
-    const mat = new THREE.MeshStandardMaterial({ color: "#1f2937", emissive: "#ff6a00", emissiveIntensity: 0 });
-    const dot = addMesh(part, dotGeo, mat, x, 0.008, z);
+    const mat = new THREE.MeshStandardMaterial({ color: "#3b2f2a", metalness: 0.6, roughness: 0.5, emissive: "#ff6a00", emissiveIntensity: 0 });
+    const dot = addMesh(part, dotGeo, mat, x, 0.008, z, false);
     dot.scale.y = 0.35;
     dot.visible = false;
     return { dot, mat };
   });
   scene.add(part);
 
-  // Tumpukan rawmat (5) dan hasil jadi (maks 5)
   const stack = (x: number, z: number, mat: THREE.Material) =>
     Array.from({ length: 5 }, (_, i) => addMesh(scene, partGeo, mat, x, RACK_Y + (i + 1) * PART_T, z));
   stack(RAW.x, RAW.z, partMat);
   const finishedStack = stack(FIN.x, FIN.z, finishedMat);
 
-  // Percikan las
   const SPARKS = 140;
   const sparkPos = new Float32Array(SPARKS * 3);
   const sparkVel = new Float32Array(SPARKS * 3);
   const sparkLife = new Float32Array(SPARKS);
   const sparkGeo = new THREE.BufferGeometry();
   sparkGeo.setAttribute("position", new THREE.BufferAttribute(sparkPos, 3));
-  const sparks = new THREE.Points(sparkGeo, new THREE.PointsMaterial({ color: "#ff8a00", size: 0.05 }));
+  const sparks = new THREE.Points(sparkGeo, new THREE.PointsMaterial({
+    color: "#ffb347", size: 0.06, map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true,
+  }));
   sparks.frustumCulled = false;
   scene.add(sparks);
   const arc = new THREE.PointLight("#ffb347", 0, 4);
   scene.add(arc);
-  const flash = addMesh(scene, new THREE.SphereGeometry(0.06, 12, 8), new THREE.MeshBasicMaterial({ color: "#fff7cc" }));
-  flash.castShadow = false;
+  const flash = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTex, color: "#fff3c4", blending: THREE.AdditiveBlending, depthWrite: false, transparent: true,
+  }));
+  scene.add(flash);
+
+  const envMats = new Set<THREE.MeshStandardMaterial>();
+  scene.traverse((o) => {
+    const mat = (o as THREE.Mesh).material;
+    (Array.isArray(mat) ? mat : mat ? [mat] : []).forEach((x) => {
+      if (x instanceof THREE.MeshStandardMaterial) envMats.add(x);
+    });
+  });
 
   const wKeys = weldKeys();
   const hTip = new THREE.Vector3();
   const wTip = new THREE.Vector3();
+  let onScreen = true;
+  const io = new IntersectionObserver(([entry]) => { onScreen = entry.isIntersecting; });
+  io.observe(container);
 
   const update = (s: CellState, dt: number, now: number) => {
+    if (!onScreen || document.hidden) return;
     const p = s.phase;
     const finishedBelow = (s.count - 1) % 6;
     const finishTopY = RACK_Y + (finishedBelow + 1) * PART_T;
 
     sampleKeys(handlingKeys(finishTopY), p, hTip);
     sampleKeys(wKeys, p, wTip);
-    // sedikit angkat torch saat pindah antar titik
     const slot = (p - WELD_START) / WELD_SLOT;
     if (slot > 1 && slot < SPOTS.length && slot % 1 < 0.5) wTip.y += Math.sin((slot % 1) * 2 * Math.PI) * 0.14;
     handler.moveTo(hTip);
@@ -584,7 +824,7 @@ function createRobotCell(container: HTMLDivElement) {
     dots.forEach(({ dot, mat }, i) => {
       const hit = WELD_START + i * WELD_SLOT + WELD_SLOT * 0.5;
       dot.visible = p >= hit;
-      mat.emissiveIntensity = dot.visible ? Math.max(0, 1.6 - (p - hit) * 14) : 0;
+      mat.emissiveIntensity = dot.visible ? Math.max(0, 2.4 - (p - hit) * 20) : 0;
     });
 
     const inSlot = slot >= 0 && slot < SPOTS.length && slot % 1 >= 0.5;
@@ -593,7 +833,7 @@ function createRobotCell(container: HTMLDivElement) {
     arc.intensity = welding ? 6 + Math.random() * 10 : 0;
     flash.visible = welding;
     flash.position.copy(wTip);
-    flash.scale.setScalar(0.6 + Math.random());
+    flash.scale.setScalar(0.35 + Math.random() * 0.45);
 
     for (let i = 0; i < SPARKS; i++) {
       const k = i * 3;
@@ -612,12 +852,14 @@ function createRobotCell(container: HTMLDivElement) {
     sparkGeo.attributes.position.needsUpdate = true;
 
     const status = classify(s.elapsed);
-    const blink = Math.sin(now / 130) > 0 ? 1.4 : 0.15;
-    lamps[0].emissiveIntensity = status === "Good" && !s.paused ? 1 : 0.05;
-    lamps[1].emissiveIntensity = status === "Slow Speed" && !s.paused ? 1 : 0.05;
-    lamps[2].emissiveIntensity = status === "Downtime" || s.paused ? blink : 0.05;
-    // lampu mati dibuat gelap supaya jelas mana yang aktif
-    lamps.forEach((m) => m.color.copy(m.emissive).multiplyScalar(m.emissiveIntensity > 0.5 ? 1 : 0.18));
+    const blink = Math.sin(now / 130) > 0 ? 1 : 0.1;
+    const on = [status === "Good" && !s.paused, status === "Slow Speed" && !s.paused, status === "Downtime" || s.paused];
+    lamps.forEach((l, i) => {
+      const k = on[i] ? (i === 2 ? blink : 1) : 0;
+      l.mat.emissiveIntensity = 0.04 + k * 2.2;
+      l.mat.color.copy(l.base).multiplyScalar(k > 0.5 ? 1 : 0.3);
+      (l.glow.material as THREE.SpriteMaterial).opacity = k * 0.85;
+    });
 
     controls.update();
     renderer.render(scene, camera);
@@ -638,15 +880,29 @@ function createRobotCell(container: HTMLDivElement) {
   return {
     update,
     setTheme(dark: boolean) {
-      scene.background = new THREE.Color(dark ? "#020617" : "#f8fafc");
-      floorMat.color.set(dark ? "#111c33" : "#e2e8f0");
-      gridMat.color.set(dark ? "#2b3b59" : "#c3cfdd");
+      const color = dark ? "#030712" : "#eef2f6";
+      bg.set(color);
+      fog.color.set(color);
+      floorMat.color.set(dark ? "#0b1424" : "#c9d0d8");
+      floorMat.roughness = dark ? 0.32 : 0.78;
+      floorMat.metalness = dark ? 0.35 : 0.05;
+      grid.visible = dark;
+      neon.visible = neonViolet.visible = dark;
+      rimA.visible = rimB.visible = dark;
+      hemi.color.set(dark ? "#7dd3fc" : "#ffffff");
+      hemi.groundColor.set(dark ? "#0b1220" : "#8a96a8");
+      hemi.intensity = dark ? 0.35 : 0.75;
+      sun.color.set(dark ? "#bcd7ff" : "#fff6ea");
+      sun.intensity = dark ? 0.9 : 2.6;
+      renderer.toneMappingExposure = dark ? 1.1 : 1;
+      envMats.forEach((m) => (m.envMapIntensity = dark ? 0.35 : 1));
     },
     setView(name: string) {
       camera.position.set(...CAMERA_VIEWS[name]);
       controls.update();
     },
     dispose() {
+      io.disconnect();
       observer.disconnect();
       controls.dispose();
       scene.traverse((o) => {
@@ -654,52 +910,66 @@ function createRobotCell(container: HTMLDivElement) {
         m.geometry?.dispose();
         const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
         mats.forEach((mat) => {
-          (mat as THREE.SpriteMaterial).map?.dispose();
+          const x = mat as THREE.MeshStandardMaterial;
+          x.map?.dispose();
+          x.alphaMap?.dispose();
           mat.dispose();
         });
       });
+      envTex.dispose();
       renderer.dispose();
       renderer.domElement.remove();
     },
   };
 }
 
-// =====================================================================
-// TEMA
-// =====================================================================
 const THEMES = {
   light: {
-    page: "bg-slate-50 text-slate-900",
-    card: "bg-white border-slate-200",
+    page: "fx-light text-slate-900 selection:bg-teal-500/20",
+    card: "bg-white border-slate-200 shadow-sm",
     title: "text-slate-800",
     muted: "text-slate-500",
     accent: "text-teal-700",
     divider: "border-slate-100",
-    input: "bg-white border-slate-300 text-slate-700",
+    input: "bg-white border-slate-300 text-slate-700 hover:border-teal-500",
+    active: "bg-teal-600 text-white",
     row: "bg-slate-50 border-slate-200 hover:bg-slate-100",
     track: "bg-slate-200",
+    frame: "border-slate-200",
+    line: "#0d9488",
     grid: "#e2e8f0", axis: "#64748b", cursor: "#f1f5f9", emptyBar: "#f1f5f9",
     tooltip: { backgroundColor: "#ffffff", borderColor: "#e2e8f0", color: "#0f172a" },
   },
   dark: {
-    page: "bg-slate-950 text-slate-100",
-    card: "bg-slate-900 border-slate-800",
-    title: "text-slate-100",
+    page: "fx-dark text-slate-100 selection:bg-cyan-400/30",
+    card: "bg-[#07111f]/85 border-cyan-400/20 backdrop-blur-md shadow-[0_0_0_1px_rgba(34,211,238,0.05),0_12px_36px_-14px_rgba(34,211,238,0.35)]",
+    title: "text-cyan-50",
     muted: "text-slate-400",
-    accent: "text-teal-400",
-    divider: "border-slate-800",
-    input: "bg-slate-900 border-slate-700 text-slate-200",
-    row: "bg-slate-800/60 border-slate-700 hover:bg-slate-800",
-    track: "bg-slate-700",
-    grid: "#1e293b", axis: "#94a3b8", cursor: "#1e293b", emptyBar: "#1e293b",
-    tooltip: { backgroundColor: "#0f172a", borderColor: "#334155", color: "#e2e8f0" },
+    accent: "text-cyan-300 [text-shadow:0_0_10px_rgba(34,211,238,0.65)]",
+    divider: "border-cyan-400/15",
+    input: "bg-[#050c18] border-cyan-400/30 text-cyan-100 hover:border-cyan-300",
+    active: "bg-cyan-400/20 text-cyan-100 shadow-[inset_0_0_0_1px_rgba(34,211,238,0.6),0_0_16px_rgba(34,211,238,0.35)]",
+    row: "bg-cyan-400/[0.04] border-cyan-400/15 hover:bg-cyan-400/[0.08]",
+    track: "bg-slate-800",
+    frame: "border-cyan-400/30",
+    line: "#22d3ee",
+    grid: "#10233a", axis: "#67e8f9", cursor: "#0b1d33", emptyBar: "#0d1b2e",
+    tooltip: { backgroundColor: "#050c18", borderColor: "#155e75", color: "#cffafe" },
   },
 };
 type UI = (typeof THEMES)["light"];
 
-// =====================================================================
-// KOMPONEN 3D
-// =====================================================================
+const PAGE_CSS = `
+.fx-light { background-color: #f8fafc; }
+.fx-dark { background-color: #030712; background-image: radial-gradient(900px 500px at 10% -10%, rgba(34,211,238,0.16), transparent 60%), radial-gradient(800px 500px at 100% 0%, rgba(168,85,247,0.14), transparent 60%), linear-gradient(rgba(34,211,238,0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(34,211,238,0.05) 1px, transparent 1px); background-size: auto, auto, 40px 40px, 40px 40px; background-attachment: fixed; }
+.fx-dark ::-webkit-scrollbar { width: 8px; height: 8px; }
+.fx-dark ::-webkit-scrollbar-thumb { background: rgba(34,211,238,0.3); border-radius: 8px; }
+.fx-corner { position: absolute; width: 18px; height: 18px; border-color: rgba(34,211,238,0.8); pointer-events: none; }
+@keyframes fx-scan { from { transform: translateY(-100%); } to { transform: translateY(100%); } }
+.fx-scan { animation: fx-scan 6s linear infinite; background: linear-gradient(180deg, transparent, rgba(34,211,238,0.07), transparent); }
+@media (prefers-reduced-motion: reduce) { .fx-scan { animation: none; display: none; } }
+`;
+
 function RobotCell3D({
   ui, dark, getState, machineName, controlsSlot, children,
 }: {
@@ -714,6 +984,8 @@ function RobotCell3D({
   const cellRef = useRef<ReturnType<typeof createRobotCell> | null>(null);
   const getStateRef = useRef(getState);
   getStateRef.current = getState;
+  const darkRef = useRef(dark);
+  darkRef.current = dark;
   const [hud, setHud] = useState<CellState>(() => getState(Date.now()));
   const [webglError, setWebglError] = useState(false);
 
@@ -728,6 +1000,7 @@ function RobotCell3D({
       return;
     }
     cellRef.current = cell;
+    cell.setTheme(darkRef.current);
     let frame = 0;
     let prev = performance.now();
     let lastHud = 0;
@@ -761,23 +1034,34 @@ function RobotCell3D({
   const weldsDone = Math.max(0, Math.min(WELD_POINTS,
     Math.floor((hud.phase - WELD_START - WELD_SLOT * 0.5) / WELD_SLOT) + 1));
   const badge = hud.paused ? "STOP" : status === "Downtime" ? "DOWNTIME" : hud.stalled ? "BERHENTI" : status.toUpperCase();
+  const badgeColor = hud.paused ? STATUS_COLOR.Downtime : hud.stalled && status === "Good" ? STATUS_COLOR["Slow Speed"] : STATUS_COLOR[status];
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-      <div className={`lg:col-span-2 border rounded shadow-sm p-4 flex flex-col gap-3 ${ui.card}`}>
+      <div className={`lg:col-span-2 border rounded p-4 flex flex-col gap-3 ${ui.card}`}>
         <div className={`flex flex-wrap justify-between items-center gap-2 border-b pb-2 ${ui.divider}`}>
           <h3 className={`text-xs font-bold uppercase tracking-wider font-mono ${ui.accent}`}>3D Welding Cell : {machineName}</h3>
           <div className="flex gap-1">
             {Object.keys(CAMERA_VIEWS).map((v) => (
               <button key={v} onClick={() => cellRef.current?.setView(v)}
-                className={`border rounded px-2 py-1 text-[10px] font-mono ${ui.input}`}>{v}</button>
+                className={`border rounded px-2 py-1 text-[10px] font-mono transition-colors ${ui.input}`}>{v}</button>
             ))}
           </div>
         </div>
-        <div className="relative w-full h-[380px] md:h-[520px] rounded overflow-hidden">
-          <div ref={hostRef} className="absolute inset-0" />
+        <div className={`relative w-full h-[380px] md:h-[520px] rounded overflow-hidden border ${ui.frame}`}>
+          <div ref={hostRef} className="absolute inset-0 touch-none cursor-grab active:cursor-grabbing" />
+          {dark && (
+            <>
+              <div className="pointer-events-none absolute inset-0 shadow-[inset_0_0_90px_rgba(34,211,238,0.14)]" />
+              <div className="pointer-events-none absolute inset-0 overflow-hidden"><div className="fx-scan h-full w-full" /></div>
+              <span className="fx-corner top-2 left-2 border-t-2 border-l-2" />
+              <span className="fx-corner top-2 right-2 border-t-2 border-r-2" />
+              <span className="fx-corner bottom-2 left-2 border-b-2 border-l-2" />
+              <span className="fx-corner bottom-2 right-2 border-b-2 border-r-2" />
+            </>
+          )}
           <span className="absolute top-3 left-3 rounded px-2.5 py-1 text-[11px] font-bold font-mono text-white"
-            style={{ backgroundColor: hud.paused ? STATUS_COLOR.Downtime : hud.stalled && status === "Good" ? STATUS_COLOR["Slow Speed"] : STATUS_COLOR[status] }}>
+            style={{ backgroundColor: badgeColor, boxShadow: dark ? `0 0 18px ${badgeColor}` : "0 2px 6px rgba(15,23,42,0.2)" }}>
             {badge} • {hud.elapsed.toFixed(1)}s
           </span>
           <span className={`absolute bottom-2 right-3 text-[10px] font-mono pointer-events-none ${ui.muted}`}>
@@ -793,7 +1077,7 @@ function RobotCell3D({
       </div>
 
       <div className="flex flex-col gap-4">
-        <div className={`border rounded shadow-sm p-5 font-mono ${ui.card}`}>
+        <div className={`border rounded p-5 font-mono ${ui.card}`}>
           <h3 className={`text-xs font-bold uppercase tracking-wider border-b pb-2 mb-3 ${ui.accent} ${ui.divider}`}>Sequence Berjalan</h3>
           <div className="space-y-3">
             {SEQ_NAMES.map((name, i) => {
@@ -804,8 +1088,11 @@ function RobotCell3D({
                     <span>{i + 1}. {name}{i === 1 ? ` (${weldsDone}/${WELD_POINTS} titik)` : ""}</span>
                     <span>{Math.round(pct)}%</span>
                   </div>
-                  <div className={`h-1.5 rounded ${ui.track}`}>
-                    <div className="h-1.5 rounded" style={{ width: `${pct}%`, backgroundColor: STATUS_COLOR[status] }} />
+                  <div className={`h-1.5 rounded-full overflow-hidden ${ui.track}`}>
+                    <div className="h-1.5 rounded-full" style={{
+                      width: `${pct}%`, backgroundColor: STATUS_COLOR[status],
+                      boxShadow: dark ? `0 0 10px ${STATUS_COLOR[status]}` : undefined,
+                    }} />
                   </div>
                 </div>
               );
@@ -823,9 +1110,344 @@ function RobotCell3D({
   );
 }
 
-// =====================================================================
-// HALAMAN DASHBOARD
-// =====================================================================
+interface AiSummaryProps {
+  dark: boolean;
+  pageKey: string;
+  pageName: string;
+  getSnapshot: () => string;
+}
+
+const AI_STEPS = [
+  { title: "Langkah 1 dari 3", text: "Klik tombol AI Summary untuk meminta ringkasan kondisi halaman ini." },
+  { title: "Langkah 2 dari 3", text: "Baca ringkasan yang muncul: kondisi saat ini, anomali atau risiko, dan rekomendasi tindakan." },
+  { title: "Langkah 3 dari 3", text: "Klik tombol close (X) untuk menutup ringkasan." },
+];
+
+const aiInline = (text: string) =>
+  text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
+    part.startsWith("**") && part.endsWith("**") && part.length > 4 ? (
+      <strong key={i}>{part.slice(2, -2)}</strong>
+    ) : (
+      <React.Fragment key={i}>{part}</React.Fragment>
+    )
+  );
+
+const renderAiMarkdown = (src: string) => {
+  const lines = src.split("\n");
+  const out: React.ReactNode[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i].trim();
+    if (!line) {
+      i++;
+      continue;
+    }
+    if (line.startsWith("|")) {
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i].trim().startsWith("|")) {
+        const cells = lines[i].trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+        if (!cells.every((c) => /^:?-{2,}:?$/.test(c))) rows.push(cells);
+        i++;
+      }
+      out.push(
+        <div key={out.length} className="overflow-x-auto">
+          <table className="w-full text-[11px] border-collapse">
+            <tbody>
+              {rows.map((r, ri) => (
+                <tr key={ri} className="border-t border-slate-500/20">
+                  {r.map((c, ci) =>
+                    ri === 0 ? (
+                      <th key={ci} className="text-left font-bold px-2 py-1">{aiInline(c)}</th>
+                    ) : (
+                      <td key={ci} className="px-2 py-1">{aiInline(c)}</td>
+                    )
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      continue;
+    }
+    if (/^[-*•]\s+/.test(line)) {
+      const items: string[] = [];
+      while (i < lines.length && /^[-*•]\s+/.test(lines[i].trim())) {
+        items.push(lines[i].trim().replace(/^[-*•]\s+/, ""));
+        i++;
+      }
+      out.push(
+        <ul key={out.length} className="space-y-1 list-disc pl-4">
+          {items.map((t, k) => (
+            <li key={k}>{aiInline(t)}</li>
+          ))}
+        </ul>
+      );
+      continue;
+    }
+    if (/^#{1,4}\s+/.test(line)) {
+      out.push(
+        <p key={out.length} className="font-bold uppercase tracking-wider text-[11px] pt-1">
+          {aiInline(line.replace(/^#{1,4}\s+/, ""))}
+        </p>
+      );
+      i++;
+      continue;
+    }
+    out.push(<p key={out.length}>{aiInline(line)}</p>);
+    i++;
+  }
+  return out;
+};
+
+function AiSummary({ dark, pageKey, pageName, getSnapshot }: AiSummaryProps) {
+  const storageKey = `ai-guide-${pageKey}`;
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [reply, setReply] = useState("");
+  const [error, setError] = useState("");
+  const [step, setStep] = useState(-1);
+  const [rect, setRect] = useState<DOMRect | null>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const ui = dark
+    ? {
+        panel: "bg-[#07111f]/95 border-cyan-400/30 text-cyan-50 backdrop-blur-md shadow-[0_0_0_1px_rgba(34,211,238,0.08),0_16px_48px_-12px_rgba(34,211,238,0.45)]",
+        divider: "border-cyan-400/20",
+        accent: "text-cyan-300",
+        muted: "text-slate-400",
+        btn: "bg-cyan-400/20 text-cyan-100 border-cyan-400/60 shadow-[0_0_16px_rgba(34,211,238,0.35)] hover:bg-cyan-400/30",
+        ghost: "bg-[#050c18] border-cyan-400/30 text-cyan-100 hover:border-cyan-300",
+        bar: "bg-cyan-400/15",
+        tip: "bg-[#07111f] border-cyan-400/50 text-cyan-50 shadow-[0_0_28px_rgba(34,211,238,0.4)]",
+        ring: "#22d3ee",
+        dim: 0.72,
+      }
+    : {
+        panel: "bg-white border-slate-200 text-slate-800 shadow-[0_16px_40px_-16px_rgba(15,23,42,0.35)]",
+        divider: "border-slate-200",
+        accent: "text-teal-700",
+        muted: "text-slate-500",
+        btn: "bg-teal-600 text-white border-teal-600 hover:bg-teal-700",
+        ghost: "bg-white border-slate-300 text-slate-700 hover:border-teal-500",
+        bar: "bg-slate-200",
+        tip: "bg-white border-teal-500 text-slate-800 shadow-xl",
+        ring: "#0d9488",
+        dim: 0.55,
+      };
+
+  useEffect(() => {
+    try {
+      if (!localStorage.getItem(storageKey)) setStep(0);
+    } catch {
+      setStep(0);
+    }
+  }, [storageKey]);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  useEffect(() => {
+    if (step < 0) return;
+    const target = () => (step === 0 ? btnRef.current : step === 1 ? bodyRef.current : closeRef.current);
+    const update = () => setRect(target()?.getBoundingClientRect() ?? null);
+    update();
+    const id = setInterval(update, 150);
+    window.addEventListener("resize", update);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener("resize", update);
+    };
+  }, [step]);
+
+  const finishGuide = useCallback(() => {
+    setStep(-1);
+    setRect(null);
+    try {
+      localStorage.setItem(storageKey, "1");
+    } catch {}
+  }, [storageKey]);
+
+  const run = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setLoading(true);
+    setError("");
+    setReply("");
+    try {
+      const res = await fetch("/api/chatbot", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider: "appverse",
+          messages: [
+            {
+              role: "user",
+              content:
+                "Buat AI Summary halaman ini dalam Bahasa Indonesia berdasarkan isi halaman. Format tiga bagian: Kondisi saat ini, Anomali atau risiko, Rekomendasi tindakan. Maksimal 150 kata, gunakan bullet singkat dan bold untuk angka penting.",
+            },
+          ],
+          pageContext: {
+            url: window.location.pathname,
+            title: pageName,
+            content: getSnapshot(),
+            headings: [pageName],
+            components: ["AI Summary"],
+          },
+        }),
+        signal: controller.signal,
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.reply) throw new Error(json.error || "Gagal membuat ringkasan.");
+      setReply(json.reply);
+    } catch (e) {
+      if (controller.signal.aborted) return;
+      setError(e instanceof Error ? e.message : "Gagal membuat ringkasan.");
+    } finally {
+      if (abortRef.current === controller) setLoading(false);
+    }
+  }, [getSnapshot, pageName]);
+
+  const openPanel = () => {
+    setOpen(true);
+    if (step === 0) setStep(1);
+    run();
+  };
+
+  const closePanel = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setLoading(false);
+    setOpen(false);
+    if (step >= 0) finishGuide();
+  };
+
+  const replay = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setLoading(false);
+    setOpen(false);
+    setStep(0);
+  };
+
+  const sparkle = (
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="w-3.5 h-3.5" aria-hidden="true">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z" />
+    </svg>
+  );
+
+  return (
+    <>
+      <div className="flex items-center gap-1.5">
+        <button
+          ref={btnRef}
+          onClick={openPanel}
+          className={`inline-flex items-center gap-1.5 border rounded px-3 py-2 text-xs font-bold font-mono uppercase tracking-wider transition-colors ${ui.btn}`}
+        >
+          {sparkle}
+          AI Summary
+        </button>
+        <button
+          onClick={replay}
+          title="Ulangi panduan"
+          aria-label="Ulangi panduan"
+          className={`border rounded w-8 h-8 text-xs font-bold font-mono transition-colors ${ui.ghost}`}
+        >
+          ?
+        </button>
+      </div>
+
+      {open && (
+        <div className={`fixed z-[60] top-16 right-3 left-3 sm:left-auto sm:w-[420px] max-h-[70vh] flex flex-col border rounded ${ui.panel}`}>
+          <div className={`flex items-center justify-between gap-2 px-4 py-3 border-b ${ui.divider}`}>
+            <h3 className={`text-xs font-bold uppercase tracking-wider font-mono truncate ${ui.accent}`}>AI Summary · {pageName}</h3>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                onClick={run}
+                disabled={loading}
+                title="Muat ulang"
+                aria-label="Muat ulang ringkasan"
+                className={`border rounded w-7 h-7 text-xs font-mono transition-colors disabled:opacity-40 ${ui.ghost}`}
+              >
+                ↻
+              </button>
+              <button
+                ref={closeRef}
+                onClick={closePanel}
+                title="Tutup"
+                aria-label="Tutup ringkasan"
+                className={`border rounded w-7 h-7 text-xs font-bold font-mono transition-colors ${ui.ghost}`}
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+          <div ref={bodyRef} className="p-4 overflow-y-auto min-h-[120px] text-xs leading-relaxed space-y-2 font-mono">
+            {loading && (
+              <div className="space-y-2 animate-pulse" aria-live="polite">
+                <div className={`h-3 rounded w-3/4 ${ui.bar}`} />
+                <div className={`h-3 rounded w-full ${ui.bar}`} />
+                <div className={`h-3 rounded w-5/6 ${ui.bar}`} />
+                <p className={`text-[10px] pt-1 ${ui.muted}`}>Menyusun ringkasan...</p>
+              </div>
+            )}
+            {!loading && error && (
+              <div className="space-y-2">
+                <p className="text-rose-500 font-bold">{error}</p>
+                <button onClick={run} className={`border rounded px-3 py-1.5 text-[11px] font-bold font-mono ${ui.ghost}`}>
+                  Coba lagi
+                </button>
+              </div>
+            )}
+            {!loading && !error && reply && renderAiMarkdown(reply)}
+          </div>
+        </div>
+      )}
+
+      {step >= 0 && rect && (
+        <div
+          className="pointer-events-none fixed z-[70] rounded transition-all duration-200"
+          style={{
+            top: rect.top - 6,
+            left: rect.left - 6,
+            width: rect.width + 12,
+            height: rect.height + 12,
+            boxShadow: `0 0 0 9999px rgba(2,6,23,${ui.dim}), 0 0 0 2px ${ui.ring}`,
+          }}
+        />
+      )}
+
+      {step >= 0 && (
+        <div
+          role="dialog"
+          aria-label="Panduan AI Summary"
+          className={`fixed z-[80] bottom-4 left-1/2 -translate-x-1/2 w-[min(92vw,380px)] border rounded p-4 font-mono ${ui.tip}`}
+        >
+          <p className={`text-[10px] font-bold uppercase tracking-wider ${ui.accent}`}>{AI_STEPS[step].title}</p>
+          <p className="text-xs mt-1.5 leading-relaxed">{AI_STEPS[step].text}</p>
+          <div className="flex items-center justify-between gap-3 mt-3">
+            <button onClick={finishGuide} className={`text-[10px] font-bold uppercase tracking-wider ${ui.muted} hover:underline`}>
+              Lewati panduan
+            </button>
+            {step === 1 && (
+              <button
+                onClick={() => setStep(2)}
+                disabled={loading}
+                className={`border rounded px-3 py-1.5 text-[11px] font-bold disabled:opacity-50 ${ui.btn}`}
+              >
+                {loading ? "Menunggu ringkasan..." : "Lanjut"}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 export default function DashboardPage() {
   const [source, setSource] = useState<DataSource>("sim");
   const [view, setView] = useState<ViewMode>("3d");
@@ -836,8 +1458,7 @@ export default function DashboardPage() {
   const [sessionStart, setSessionStart] = useState<number | null>(null);
   const [, setControlTick] = useState(0);
 
-  // Filter States
-  const [selectedDate, setSelectedDate] = useState<string>(() => dateKey(new Date())); // tanggal lokal
+  const [selectedDate, setSelectedDate] = useState<string>(() => dateKey(new Date()));
   const [selectedMachine, setSelectedMachine] = useState<string>("All");
   const [timeFilter, setTimeFilter] = useState<string>("daily");
 
@@ -845,18 +1466,16 @@ export default function DashboardPage() {
   const countCache = useRef(new Map<string, number>());
   const ui = dark ? THEMES.dark : THEMES.light;
 
-  // Preferensi tema (tampilan selalu dibuka dalam 3D)
   useEffect(() => {
     try {
       setDark(localStorage.getItem("press-theme") === "dark");
-    } catch { /* storage diblokir */ }
+    } catch { }
   }, []);
   const toggleTheme = () => {
     setDark(!dark);
-    try { localStorage.setItem("press-theme", dark ? "light" : "dark"); } catch { /* abaikan */ }
+    try { localStorage.setItem("press-theme", dark ? "light" : "dark"); } catch { }
   };
 
-  // Engine simulasi: berjalan terus, terlepas dari tampilan 2D/3D
   useEffect(() => {
     const start = Date.now();
     const key = dateKey(new Date(start));
@@ -885,7 +1504,6 @@ export default function DashboardPage() {
     return () => clearInterval(id);
   }, []);
 
-  // Fetch Data dari API setiap 10 detik (mode API)
   useEffect(() => {
     if (source !== "api") return;
     const fetchData = async () => {
@@ -923,7 +1541,6 @@ export default function DashboardPage() {
     return ["All", ...machines];
   }, [rawData, source]);
 
-  // Proses Data berdasarkan Filter (Date & Machine)
   const processedData = useMemo(() => {
     const filtered = rawData.filter((d) => {
       const dateMatch = d.timestamp ? d.timestamp.startsWith(selectedDate) : false;
@@ -995,7 +1612,6 @@ export default function DashboardPage() {
     return { filtered, cycles, chartData, alerts, rows, totalOutput, activeUsers, downtimeRate, electricityCost };
   }, [rawData, selectedDate, selectedMachine]);
 
-  // Data untuk bottom chart
   const bottomChartData = useMemo(() => {
     const machineFiltered = rawData.filter((d) => selectedMachine === "All" || d.machine_no === selectedMachine);
     const targetDate = new Date(`${selectedDate}T00:00:00`);
@@ -1003,7 +1619,6 @@ export default function DashboardPage() {
     const targetMonth = targetDate.getMonth();
     if (Number.isNaN(targetYear)) return [];
 
-    // jumlah produksi satu tanggal
     const perDay = new Map<string, number>();
     const source_ = source === "sim" ? liveData : machineFiltered;
     source_.forEach((d) => {
@@ -1062,7 +1677,6 @@ export default function DashboardPage() {
 
   const hasBottomChartData = bottomChartData.some((d) => d.qty > 0);
 
-  // ---------- 3D ----------
   const cellIdx = Math.max(0, machineList.indexOf(selectedMachine) - 1);
   const cellName = machineList[cellIdx + 1] || "-";
 
@@ -1079,7 +1693,6 @@ export default function DashboardPage() {
       const c = cyclesRef.current[cellIdx];
       if (c) return liveCellState(c, cellIdx, now);
     }
-    // Mode API: gerak mengikuti cycle time terakhir, berhenti jika > 60s tanpa data
     const { last, lastMs, cycle } = apiCell;
     const since = last ? Math.max(0, (now - lastMs) / 1000) : 0;
     const stalled = !last || since > 60;
@@ -1130,24 +1743,41 @@ export default function DashboardPage() {
 
   if (!sessionStart) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center text-teal-600 font-mono font-bold tracking-widest uppercase text-xs">
+      <div className={`min-h-screen flex items-center justify-center font-mono font-bold tracking-widest uppercase text-xs ${dark ? "bg-[#030712] text-cyan-300" : "bg-slate-50 text-teal-600"}`}>
         Loading Dashboard...
       </div>
     );
   }
 
+  const getSnapshot = () => {
+    const p = processedData;
+    const s = getCellState(Date.now());
+    return [
+      `Mesin: ${selectedMachine === "All" ? "Semua mesin" : selectedMachine}`,
+      `Tanggal: ${selectedDate}`,
+      `Sumber data: ${source === "sim" ? "simulasi" : "API"}`,
+      `Total output: ${p.totalOutput} pcs`,
+      `Operator aktif: ${p.activeUsers.join(", ") || "-"}`,
+      `Downtime rate: ${p.downtimeRate}% (cycle lebih dari 60 detik)`,
+      `Estimasi biaya listrik: Rp ${Math.round(p.electricityCost)}`,
+      `Sel robot ${cellName}: status ${classify(s.elapsed)}, produk ${s.product}, operator ${s.user}, count ${s.count}, cycle berjalan ${s.elapsed.toFixed(1)} detik${s.paused ? ", robot dihentikan" : ""}`,
+      `Alert terbaru: ${p.alerts.slice(0, 8).map((a) => `${a.time} ${a.machine} ${a.msg}`).join("; ") || "tidak ada"}`,
+      `Produksi per periode (${timeFilter}): ${bottomChartData.filter((d) => d.qty > 0).slice(0, 24).map((d) => `${d.label}=${d.qty}`).join(", ") || "tidak ada"}`,
+    ].join("\n");
+  };
+
   const CustomDot = (props: any) => {
     const { cx, cy, payload } = props;
-    return <circle cx={cx} cy={cy} r={3.5} fill={payload.color} stroke={dark ? "#0f172a" : "#ffffff"} strokeWidth={1.5} />;
+    return <circle cx={cx} cy={cy} r={3.5} fill={payload.color} stroke={dark ? "#030712" : "#ffffff"} strokeWidth={1.5} />;
   };
 
   const tooltipStyle = { ...ui.tooltip, borderRadius: "4px", fontSize: "11px", fontFamily: "monospace" };
-  const card = `border rounded shadow-sm ${ui.card}`;
+  const card = `border rounded ${ui.card}`;
   const heading = `text-xs font-bold uppercase tracking-wider font-mono ${ui.accent}`;
   const statTitle = `text-[11px] font-bold uppercase tracking-wider font-mono border-b pb-1.5 mb-2 ${ui.accent} ${ui.divider}`;
-  const field = `border text-xs rounded px-3 py-2 focus:outline-none focus:border-teal-500 font-mono shadow-sm ${ui.input}`;
+  const field = `border text-xs rounded px-3 py-2 focus:outline-none font-mono shadow-sm transition-colors ${dark ? "focus:border-cyan-300" : "focus:border-teal-500"} ${ui.input}`;
   const segment = (active: boolean) =>
-    `px-3 py-2 text-xs font-mono ${active ? "bg-teal-600 text-white" : ui.input}`;
+    `px-3 py-2 text-xs font-mono transition-colors ${active ? ui.active : ui.input}`;
   const liveCycle = cyclesRef.current[cellIdx];
 
   const alertPanel = (
@@ -1176,17 +1806,17 @@ export default function DashboardPage() {
 
   return (
     <div className={`min-h-screen font-sans antialiased p-4 md:p-6 flex flex-col gap-6 ${ui.page}`} style={{ colorScheme: dark ? "dark" : "light" }}>
-      {/* Header & Filters */}
+      <style>{PAGE_CSS}</style>
       <header className={`${card} px-6 py-4 flex flex-col xl:flex-row xl:items-center justify-between gap-4`}>
         <div>
-          <h2 className={`text-base font-bold tracking-wider uppercase ${ui.title}`}>Robot Welding : Body Assembly Line</h2>
+          <h1 className={`text-sm font-bold tracking-wider uppercase ${ui.title} ${dark ? "[text-shadow:0_0_14px_rgba(34,211,238,0.55)]" : ""}`}>Robot Welding <span className={ui.accent}>: Body Assembly Line</span></h1>
           <p className={`text-xs font-mono mt-0.5 ${ui.muted}`}>
             Real-time Monitoring : <span className={`font-semibold ${ui.accent}`}>{selectedMachine === "All" ? "All Machines" : selectedMachine}</span>
             {source === "sim" ? " (data simulasi)" : " (data API)"}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex rounded overflow-hidden shadow-sm">
+          <div className={`flex rounded overflow-hidden border ${ui.frame}`}>
             <button className={segment(view === "3d")} onClick={() => setView("3d")}>3D View</button>
             <button className={segment(view === "2d")} onClick={() => setView("2d")}>2D Dashboard</button>
           </div>
@@ -1200,6 +1830,7 @@ export default function DashboardPage() {
               <option key={mc} value={mc}>{mc === "All" ? "All Machines" : mc}</option>
             ))}
           </select>
+          <AiSummary dark={dark} pageKey="scada-robot" pageName="Robot Welding : Body Assembly Line" getSnapshot={getSnapshot} />
           <button onClick={toggleTheme} className={field}>{dark ? "☀ Light" : "☾ Dark"}</button>
         </div>
       </header>
@@ -1210,7 +1841,6 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* Stats Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className={`${card} p-4`}>
           <h3 className={statTitle}>Total Output</h3>
@@ -1225,7 +1855,7 @@ export default function DashboardPage() {
         </div>
         <div className={`${card} p-4`}>
           <h3 className={statTitle}>Downtime Rate</h3>
-          <span className={`text-2xl font-bold font-mono ${Number(processedData.downtimeRate) > 10 ? "text-rose-500" : "text-teal-500"}`}>
+          <span className={`text-2xl font-bold font-mono ${Number(processedData.downtimeRate) > 10 ? "text-rose-500" : dark ? "text-cyan-300" : "text-teal-500"}`}>
             {processedData.downtimeRate}%
           </span>
           <span className={`text-[10px] font-mono ml-2 ${ui.muted}`}>(&gt;60s cycle)</span>
@@ -1276,7 +1906,7 @@ export default function DashboardPage() {
                     <XAxis dataKey="time" stroke={ui.axis} fontSize={10} tickMargin={10} fontFamily="monospace" />
                     <YAxis stroke={ui.axis} fontSize={10} tickFormatter={(val) => `${val}s`} fontFamily="monospace" />
                     <RechartsTooltip contentStyle={tooltipStyle} itemStyle={{ color: ui.tooltip.color }} />
-                    <Line type="monotone" dataKey="cycleTime" stroke="#0d9488" strokeWidth={2} dot={<CustomDot />} activeDot={{ r: 6, strokeWidth: 0 }} isAnimationActive={false} />
+                    <Line type="monotone" dataKey="cycleTime" stroke={ui.line} strokeWidth={2} dot={<CustomDot />} activeDot={{ r: 6, strokeWidth: 0 }} isAnimationActive={false} />
                   </LineChart>
                 </ResponsiveContainer>
               ) : (
@@ -1288,7 +1918,6 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* Bottom Chart: Date vs Qty */}
       <div className={`${card} p-5 flex flex-col`}>
         <div className={`flex justify-between items-center border-b pb-2 mb-4 ${ui.divider}`}>
           <h3 className={heading}>Production Quantity Trend</h3>
@@ -1310,7 +1939,7 @@ export default function DashboardPage() {
                 <RechartsTooltip cursor={{ fill: ui.cursor }} contentStyle={tooltipStyle} itemStyle={{ color: ui.tooltip.color }} />
                 <Bar dataKey="qty" radius={[2, 2, 0, 0]} maxBarSize={50} isAnimationActive={false}>
                   {bottomChartData.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={entry.qty > 0 ? "#0d9488" : ui.emptyBar} />
+                    <Cell key={`cell-${index}`} fill={entry.qty > 0 ? ui.line : ui.emptyBar} />
                   ))}
                 </Bar>
               </BarChart>
@@ -1323,7 +1952,6 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Detail Data */}
       <div className={`${card} p-5`}>
         <div className={`flex justify-between items-center border-b pb-2 mb-3 ${ui.divider}`}>
           <h3 className={heading}>Detail Data Produksi ({MAX_TABLE_ROWS} terbaru)</h3>

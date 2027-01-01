@@ -1,10 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
-/* ============================================================================
- * TYPES
- * ========================================================================== */
 type Status = "running" | "idle" | "down" | "maintenance";
 type AlertType = "error" | "warning" | "success" | "info";
 
@@ -12,16 +9,16 @@ interface Machine {
   id: string;
   line: string;
   status: Status;
-  uph: number; // ideal units / hour
+  uph: number;
   baseTemp: number;
-  limit: number; // temperature alarm limit (°C)
+  limit: number;
   temp: number;
   basePressure: number;
   pressure: number;
-  perf: number; // 0..1 speed / performance factor
-  defect: number; // base defect rate
-  kw: number; // rated power
-  wear: number; // 0..100 (>= 80 → maintenance due)
+  perf: number;
+  defect: number;
+  kw: number;
+  wear: number;
   output: number;
   reject: number;
 }
@@ -46,7 +43,7 @@ interface AlertItem {
 
 interface Sim {
   machines: Machine[];
-  history: number[]; // units produced per tick (≈ pcs / minute)
+  history: number[];
   alerts: AlertItem[];
   nextAlertId: number;
   tick: number;
@@ -92,14 +89,11 @@ interface AiState {
   chips: { label: string; value: string }[];
 }
 
-/* ============================================================================
- * CONSTANTS
- * ========================================================================== */
-const TICK_MS = 2000; // 1 tick = 1 menit produksi (disimulasikan)
+const TICK_MS = 2000;
 const HISTORY_LEN = 40;
-const PLAN_HOURS = 19.8; // jam produktif per hari (3 shift × efisiensi)
+const PLAN_HOURS = 19.8;
 const QUALITY_TARGET = 95;
-const AI_MODEL = "glm-5.3-flash"; // model yang dikirim ke /api/chat
+const AI_MODEL = "glm-5.3-flash";
 
 const LINES: LineDef[] = [
   { code: "INJ-A", name: "Injection Molding A", count: 10, uph: [90, 140], temp: 205, margin: 30, pressure: 110, kw: [45, 70] },
@@ -118,15 +112,9 @@ const FAULTS = [
   "sensor communication lost",
 ];
 
-const THIS_WEEK_RATIO = [0.97, 1.02, 0.94, 1.01, 0.89, 0.96]; // 6 hari sebelum hari ini
+const THIS_WEEK_RATIO = [0.97, 1.02, 0.94, 1.01, 0.89, 0.96];
 const LAST_WEEK_RATIO = [0.93, 0.99, 1.03, 0.97, 0.91, 0.95, 0.98];
 
-const STATUS_STYLE: Record<Status, string> = {
-  running: "bg-teal-50 border-teal-300 text-teal-800 hover:border-teal-500",
-  idle: "bg-slate-100 border-slate-300 text-slate-500 hover:border-slate-400",
-  down: "bg-rose-50 border-rose-400 text-rose-700 hover:border-rose-600",
-  maintenance: "bg-amber-50 border-amber-300 text-amber-700 hover:border-amber-500",
-};
 const STATUS_LABEL: Record<Status, string> = {
   running: "RUNNING",
   idle: "IDLE",
@@ -134,9 +122,6 @@ const STATUS_LABEL: Record<Status, string> = {
   maintenance: "MAINTENANCE",
 };
 
-/* ============================================================================
- * HELPERS
- * ========================================================================== */
 function mulberry32(seed: number) {
   let a = seed;
   return () => {
@@ -164,9 +149,6 @@ const restTemp = (m: Pick<Machine, "status" | "baseTemp">) =>
 const machineLabel = (m: Machine) => `${LINE_MAP[m.line].name} #${m.id.split("-").pop()}`;
 const isHot = (m: Machine) => m.status === "running" && m.temp > m.limit;
 
-/* ============================================================================
- * SIMULATION ENGINE (IoT telemetry)
- * ========================================================================== */
 function createInitialSim(): Sim {
   const rnd = mulberry32(20261213);
   const between = (a: number, b: number) => a + rnd() * (b - a);
@@ -224,7 +206,6 @@ function createInitialSim(): Sim {
   return { machines, history, alerts, nextAlertId: 6, tick: 0 };
 }
 
-/** Satu langkah simulasi (= 1 menit produksi). Murni terhadap `prev`, random hanya dari Math.random. */
 function step(prev: Sim): Sim {
   const stamp = timeStamp();
   const fresh: AlertItem[] = [];
@@ -239,7 +220,6 @@ function step(prev: Sim): Sim {
     const label = machineLabel(m);
     const margin = m.limit - m.baseTemp;
 
-    // 1) transisi status
     if (m.status === "running") {
       if (m.temp > m.limit + 8 && Math.random() < 0.18) {
         n.status = "down";
@@ -269,7 +249,6 @@ function step(prev: Sim): Sim {
       if (Math.random() < 0.05) n.status = "running";
     }
 
-    // 2) suhu
     const running = n.status === "running";
     const target = running ? m.baseTemp : restTemp(n);
     let temp = m.temp + (target - m.temp) * 0.1 + (Math.random() - 0.5) * margin * 0.05;
@@ -279,7 +258,6 @@ function step(prev: Sim): Sim {
       notify("error", `${label} temperature high (${Math.round(temp)}°C > ${m.limit}°C)`);
     }
 
-    // 3) produksi & tekanan
     if (running) {
       const hot = temp > m.limit;
       n.perf = clamp(m.perf + ((hot ? 0.7 : 0.95) - m.perf) * 0.25 + (Math.random() - 0.5) * 0.03, 0.55, 1.02);
@@ -297,7 +275,6 @@ function step(prev: Sim): Sim {
     return n;
   });
 
-  // OQC reject sample acak
   if (Math.random() < 0.025) {
     const L = pick(LINES);
     const idxs = machines.map((m, i) => (m.line === L.code && m.status === "running" ? i : -1)).filter((i) => i >= 0);
@@ -395,7 +372,6 @@ function describeAnomaly(m: Machine): string {
   return `${m.id} (${machineLabel(m)}): ${state}, suhu ${Math.round(m.temp)}/${m.limit}°C, tekanan ${Math.round(m.pressure)} bar, wear ${Math.round(m.wear)}%`;
 }
 
-/** Snapshot teks ringkas (<4000 karakter) yang dikirim sebagai pageContext.content ke /api/chat */
 function buildSnapshot(sim: Sim, mt: Metrics, stamp: string): string {
   const lastRate = sim.history[sim.history.length - 1] ?? 0;
   const nominal = sim.machines.reduce((s, m) => s + (m.uph * 0.9) / 60, 0);
@@ -415,7 +391,6 @@ function buildSnapshot(sim: Sim, mt: Metrics, stamp: string): string {
   return lines.join("\n").slice(0, 3900);
 }
 
-/** Key point lokal (format sama dengan output AI) bila /api/chat tidak tersedia */
 function buildLocalSummary(mt: Metrics): string {
   const hot = mt.anomalies.filter(isHot);
   const downs = mt.anomalies.filter((m) => m.status === "down");
@@ -450,41 +425,6 @@ function buildLocalSummary(mt: Metrics): string {
   return out.join("\n");
 }
 
-/* ============================================================================
- * SMALL UI PIECES
- * ========================================================================== */
-function Card({ children, className = "" }: { children: React.ReactNode; className?: string }) {
-  return <div className={`bg-white border border-slate-200 p-5 rounded shadow-sm ${className}`}>{children}</div>;
-}
-
-function CardTitle({ children, right }: { children: React.ReactNode; right?: React.ReactNode }) {
-  return (
-    <div className="flex justify-between items-center border-b border-slate-100 pb-2 mb-4 gap-2">
-      <h3 className="text-xs font-bold text-teal-700 uppercase tracking-wider font-mono">{children}</h3>
-      {right}
-    </div>
-  );
-}
-
-function SparkIcon({ className = "w-4 h-4" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
-      <path d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8L12 2zM19 14l.9 2.6L22.5 17.5l-2.6.9L19 21l-.9-2.6-2.6-.9 2.6-.9L19 14zM5 15l.7 2 2 .7-2 .7L5 20.5l-.7-2-2-.7 2-.7L5 15z" />
-    </svg>
-  );
-}
-
-type Tone = "bad" | "good" | "warn" | "info" | "plain";
-
-/* AI-RICH-START */
-const TONE_CLS: Record<Tone, string> = {
-  bad: "text-rose-700 bg-rose-50",
-  good: "text-teal-700 bg-teal-50",
-  warn: "text-amber-700 bg-amber-50",
-  info: "text-blue-700 bg-blue-50",
-  plain: "text-slate-900 bg-slate-100",
-};
-
 function toneOf(t: string): Tone {
   const s = t.toLowerCase();
   if (/(kritis|critical|breakdown|\bdown\b|overdue|terlambat|gagal|abnormal|bahaya|not approved|tidak disetujui|alarm|melewati|melebihi|tinggi)/.test(s)) return "bad";
@@ -496,62 +436,6 @@ function toneOf(t: string): Tone {
 
 const AUTO =
   /(\b[A-Z]{2,4}-\d{2}\b)|(\b\d+(?:[.,]\d+)?\s?(?:%|°C|mm\/s|jam\b|hours?\b|PM\b|[Tt]asks?\b|items?\b|[Pp]ermit\b|unit\b|mesin\b|kejadian\b|[Tt]ools?\b|pcs\b|kW\b)|\b\d+\/\d+\b)|(\b(?:KRITIS|BREAKDOWN|DOWN|OVERDUE|ABNORMAL|WASPADA|NORMAL|IDLE|MAINTENANCE|SELESAI)\b)/g;
-
-function Auto({ text }: { text: string }) {
-  const out: React.ReactNode[] = [];
-  let last = 0;
-  Array.from(text.matchAll(AUTO)).forEach((m, i) => {
-    const idx = m.index ?? 0;
-    if (idx > last) out.push(text.slice(last, idx));
-    const tok = m[0];
-    if (m[1]) {
-      out.push(
-        <code key={i} className="font-mono text-[11px] font-semibold px-1 py-px rounded border border-slate-200 bg-slate-100 text-slate-700">
-          {tok}
-        </code>
-      );
-    } else if (m[2]) {
-      out.push(
-        <span key={i} className="font-bold text-blue-700">
-          {tok}
-        </span>
-      );
-    } else {
-      out.push(
-        <span key={i} className={`font-bold px-1 py-px rounded ${TONE_CLS[toneOf(tok)]}`}>
-          {tok}
-        </span>
-      );
-    }
-    last = idx + tok.length;
-  });
-  if (last < text.length) out.push(text.slice(last));
-  return (
-    <>
-      {out.map((n, i) => (
-        <React.Fragment key={i}>{n}</React.Fragment>
-      ))}
-    </>
-  );
-}
-
-function RichInline({ text }: { text: string }) {
-  const clean = text.replace(/\*\*\s*$/, "").replace(/`/g, "");
-  const parts = clean.split(/(\*\*[^*]+\*\*)/g).filter(Boolean);
-  return (
-    <>
-      {parts.map((p, i) =>
-        p.length > 4 && p.startsWith("**") && p.endsWith("**") ? (
-          <strong key={i} className={`font-bold px-1 py-px rounded ${TONE_CLS[toneOf(p.slice(2, -2))]}`}>
-            {p.slice(2, -2)}
-          </strong>
-        ) : (
-          <Auto key={i} text={p.replace(/\*\*/g, "")} />
-        )
-      )}
-    </>
-  );
-}
 
 interface AiBlock {
   kind: "p" | "bullet" | "sub" | "num";
@@ -599,16 +483,7 @@ function parseAi(text: string): AiSect[] {
   return sects;
 }
 
-type ThemeKey = "summary" | "data" | "risk" | "action" | "plain";
-const THEME: Record<ThemeKey, { border: string; bg: string; head: string; dot: string }> = {
-  summary: { border: "border-teal-500", bg: "bg-teal-50/60", head: "text-teal-700", dot: "bg-teal-500" },
-  data: { border: "border-blue-500", bg: "bg-white", head: "text-blue-700", dot: "bg-blue-500" },
-  risk: { border: "border-rose-500", bg: "bg-rose-50/50", head: "text-rose-700", dot: "bg-rose-500" },
-  action: { border: "border-amber-500", bg: "bg-amber-50/50", head: "text-amber-700", dot: "bg-amber-500" },
-  plain: { border: "border-slate-300", bg: "bg-white", head: "text-slate-700", dot: "bg-slate-400" },
-};
-
-function themeOf(title: string | null): ThemeKey {
+function themeOf(title: string | null): SectionKey {
   const t = (title || "").toLowerCase();
   if (/ringkas|eksekutif|summary|status|kesimpulan/.test(t)) return "summary";
   if (/risiko|anomali|masalah|alert|bermasalah|peringatan/.test(t)) return "risk";
@@ -617,60 +492,338 @@ function themeOf(title: string | null): ThemeKey {
   return "plain";
 }
 
-function SectIcon({ k }: { k: ThemeKey }) {
-  const common = { viewBox: "0 0 24 24", className: "w-4 h-4", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
-  if (k === "summary")
-    return (
-      <svg {...common}>
-        <path d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h3" />
-      </svg>
-    );
-  if (k === "data")
-    return (
-      <svg {...common}>
-        <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
-      </svg>
-    );
-  if (k === "risk")
-    return (
-      <svg {...common}>
-        <path d="M12 3l10 18H2L12 3zM12 10v5M12 18h.01" />
-      </svg>
-    );
-  if (k === "action")
-    return (
-      <svg {...common}>
-        <path d="M5 12l5 5L20 7" />
-      </svg>
-    );
+type ThemeMode = "light" | "dark";
+type Tone = "bad" | "good" | "warn" | "info" | "plain";
+type VisualStatus = Status | "overheat";
+type SectionKey = "summary" | "data" | "risk" | "action" | "plain";
+type GuideStep = 0 | 1 | 2 | 3;
+
+interface StatusTone {
+  tile: string;
+  badge: string;
+  dot: string;
+  icon: string;
+  label: string;
+}
+
+interface ThemeTokens {
+  root: string;
+  header: string;
+  card: string;
+  cardHead: string;
+  title: string;
+  strong: string;
+  body: string;
+  muted: string;
+  label: string;
+  divider: string;
+  box: string;
+  track: string;
+  rowHover: string;
+  tableHead: string;
+  link: string;
+  btnGhost: string;
+  btnWarn: string;
+  btnDark: string;
+  cta: string;
+  ctaIcon: string;
+  segWrap: string;
+  segOn: string;
+  segOff: string;
+  ring: string;
+  modal: string;
+  modalHead: string;
+  tone: Record<Tone, string>;
+  status: Record<VisualStatus, StatusTone>;
+  section: Record<SectionKey, { box: string; head: string; dot: string }>;
+  chart: { grid: string; plan: string; planText: string; bar: string; barLive: string; value: string; axis: string; axisLive: string; line: string };
+}
+
+const THEMES: Record<ThemeMode, ThemeTokens> = {
+  light: {
+    root: "bg-slate-50 text-slate-900 [color-scheme:light]",
+    header: "border-slate-200 bg-white shadow-sm",
+    card: "border-slate-200 bg-white shadow-sm",
+    cardHead: "border-slate-200 bg-slate-50",
+    title: "text-slate-800",
+    strong: "text-slate-800",
+    body: "text-slate-700",
+    muted: "text-slate-400",
+    label: "text-slate-500",
+    divider: "border-slate-100",
+    box: "border-slate-200 bg-white",
+    track: "bg-slate-100",
+    rowHover: "hover:bg-slate-50",
+    tableHead: "bg-slate-50 text-slate-800",
+    link: "text-blue-700",
+    btnGhost: "border-slate-300 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50",
+    btnWarn: "border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100",
+    btnDark: "border-slate-700 bg-slate-700 text-white hover:bg-slate-800",
+    cta: "bg-gradient-to-r from-blue-600 to-indigo-500 text-white shadow-md hover:shadow-lg hover:brightness-110",
+    ctaIcon: "bg-gradient-to-br from-blue-600 to-indigo-500 text-white",
+    segWrap: "bg-slate-100",
+    segOn: "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200",
+    segOff: "text-slate-500 hover:text-slate-800",
+    ring: "ring-blue-500",
+    modal: "border-slate-200 bg-white",
+    modalHead: "border-slate-200 bg-slate-50",
+    tone: {
+      bad: "text-rose-700 bg-rose-50 border-rose-200",
+      good: "text-emerald-700 bg-emerald-50 border-emerald-200",
+      warn: "text-amber-700 bg-amber-50 border-amber-200",
+      info: "text-blue-700 bg-blue-50 border-blue-200",
+      plain: "text-slate-700 bg-slate-50 border-slate-200",
+    },
+    status: {
+      running: { tile: "bg-emerald-50 border-emerald-300 text-emerald-700 hover:border-emerald-500", badge: "bg-emerald-50 text-emerald-700 border-emerald-200", dot: "bg-emerald-500", icon: "✓", label: "RUNNING" },
+      idle: { tile: "bg-slate-50 border-slate-300 text-slate-500 hover:border-slate-400", badge: "bg-slate-50 text-slate-500 border-slate-300", dot: "bg-slate-400", icon: "○", label: "IDLE" },
+      down: { tile: "bg-rose-50 border-rose-400 text-rose-700 hover:border-rose-600", badge: "bg-rose-50 text-rose-700 border-rose-200", dot: "bg-rose-500", icon: "×", label: "DOWN" },
+      maintenance: { tile: "bg-amber-50 border-amber-300 text-amber-700 hover:border-amber-500", badge: "bg-amber-50 text-amber-700 border-amber-200", dot: "bg-amber-400", icon: "◷", label: "MAINTENANCE" },
+      overheat: { tile: "bg-rose-100 border-rose-500 text-rose-800 animate-pulse", badge: "bg-rose-50 text-rose-700 border-rose-200", dot: "bg-rose-500", icon: "!", label: "OVERHEAT" },
+    },
+    section: {
+      summary: { box: "border-slate-200 border-l-blue-500 bg-blue-50/60", head: "text-blue-700", dot: "bg-blue-600" },
+      data: { box: "border-slate-200 border-l-sky-500 bg-white", head: "text-sky-700", dot: "bg-sky-600" },
+      risk: { box: "border-slate-200 border-l-rose-500 bg-rose-50/50", head: "text-rose-700", dot: "bg-rose-600" },
+      action: { box: "border-slate-200 border-l-amber-500 bg-amber-50/50", head: "text-amber-700", dot: "bg-amber-600" },
+      plain: { box: "border-slate-200 border-l-slate-300 bg-white", head: "text-slate-700", dot: "bg-slate-500" },
+    },
+    chart: { grid: "#e2e8f0", plan: "#f59e0b", planText: "#b45309", bar: "#2563eb", barLive: "#6366f1", value: "#334155", axis: "#64748b", axisLive: "#1d4ed8", line: "#2563eb" },
+  },
+  dark: {
+    root: "pm-futuristic bg-slate-950 text-slate-100 [color-scheme:dark]",
+    header: "border-cyan-400/30 bg-slate-900/90 shadow-[0_0_28px_-10px_rgba(34,211,238,0.55)]",
+    card: "border-cyan-400/20 bg-slate-900/80 shadow-[0_0_26px_-14px_rgba(34,211,238,0.6)]",
+    cardHead: "border-cyan-400/20 bg-gradient-to-r from-cyan-500/10 via-slate-900/40 to-violet-500/10",
+    title: "text-cyan-200",
+    strong: "text-slate-100",
+    body: "text-slate-300",
+    muted: "text-slate-500",
+    label: "text-slate-400",
+    divider: "border-slate-800",
+    box: "border-slate-700 bg-slate-900",
+    track: "bg-slate-800",
+    rowHover: "hover:bg-cyan-500/5",
+    tableHead: "bg-slate-900 text-cyan-200",
+    link: "text-cyan-300",
+    btnGhost: "border-slate-700 bg-slate-900 text-slate-200 hover:border-cyan-400/60 hover:bg-slate-800",
+    btnWarn: "border-amber-400/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20",
+    btnDark: "border-cyan-400 bg-cyan-400 text-slate-950 hover:bg-cyan-300",
+    cta: "bg-gradient-to-r from-cyan-400 via-blue-500 to-violet-500 text-white shadow-[0_0_18px_rgba(34,211,238,0.55)] hover:brightness-110",
+    ctaIcon: "bg-gradient-to-br from-cyan-400 to-violet-500 text-white shadow-[0_0_14px_rgba(34,211,238,0.7)]",
+    segWrap: "bg-slate-800",
+    segOn: "bg-slate-950 text-cyan-200 ring-1 ring-cyan-400/50 shadow-[0_0_10px_rgba(34,211,238,0.35)]",
+    segOff: "text-slate-400 hover:text-slate-100",
+    ring: "ring-cyan-400",
+    modal: "border-cyan-400/40 bg-slate-900 shadow-[0_0_60px_-10px_rgba(139,92,246,0.6)]",
+    modalHead: "border-cyan-400/20 bg-slate-950/60",
+    tone: {
+      bad: "text-rose-300 bg-rose-500/10 border-rose-400/30",
+      good: "text-emerald-300 bg-emerald-500/10 border-emerald-400/30",
+      warn: "text-amber-300 bg-amber-500/10 border-amber-400/30",
+      info: "text-cyan-300 bg-cyan-500/10 border-cyan-400/30",
+      plain: "text-slate-200 bg-slate-800 border-slate-700",
+    },
+    status: {
+      running: { tile: "bg-emerald-500/10 border-emerald-400/40 text-emerald-300 hover:border-emerald-300", badge: "bg-emerald-500/10 text-emerald-300 border-emerald-400/30", dot: "bg-emerald-400", icon: "✓", label: "RUNNING" },
+      idle: { tile: "bg-slate-800 border-slate-600 text-slate-400 hover:border-slate-400", badge: "bg-slate-800 text-slate-300 border-slate-600", dot: "bg-slate-500", icon: "○", label: "IDLE" },
+      down: { tile: "bg-rose-500/15 border-rose-400/70 text-rose-300 hover:border-rose-300", badge: "bg-rose-500/10 text-rose-300 border-rose-400/30", dot: "bg-rose-400", icon: "×", label: "DOWN" },
+      maintenance: { tile: "bg-amber-500/10 border-amber-400/50 text-amber-300 hover:border-amber-300", badge: "bg-amber-500/10 text-amber-300 border-amber-400/30", dot: "bg-amber-400", icon: "◷", label: "MAINTENANCE" },
+      overheat: { tile: "bg-rose-500/30 border-rose-400 text-rose-100 shadow-[0_0_12px_rgba(244,63,94,0.7)] animate-pulse", badge: "bg-rose-500/20 text-rose-200 border-rose-400/50", dot: "bg-rose-400", icon: "!", label: "OVERHEAT" },
+    },
+    section: {
+      summary: { box: "border-slate-700 border-l-cyan-400 bg-cyan-500/5", head: "text-cyan-300", dot: "bg-cyan-600" },
+      data: { box: "border-slate-700 border-l-blue-400 bg-slate-900", head: "text-blue-300", dot: "bg-blue-600" },
+      risk: { box: "border-slate-700 border-l-rose-400 bg-rose-500/5", head: "text-rose-300", dot: "bg-rose-600" },
+      action: { box: "border-slate-700 border-l-amber-400 bg-amber-500/5", head: "text-amber-300", dot: "bg-amber-600" },
+      plain: { box: "border-slate-700 border-l-slate-500 bg-slate-900", head: "text-slate-300", dot: "bg-slate-600" },
+    },
+    chart: { grid: "#1e293b", plan: "#fbbf24", planText: "#fcd34d", bar: "#0891b2", barLive: "#a78bfa", value: "#cbd5e1", axis: "#64748b", axisLive: "#67e8f9", line: "#22d3ee" },
+  },
+};
+
+const ThemeContext = createContext<ThemeTokens>(THEMES.light);
+const useTheme = () => useContext(ThemeContext);
+
+const THEME_KEY = "pm-theme";
+const GUIDE_KEY = "pm-guide-done";
+
+const GLOBAL_CSS = `
+.pm-futuristic{background-image:radial-gradient(900px 420px at 8% -8%,rgba(34,211,238,.16),transparent 60%),radial-gradient(900px 480px at 100% 0%,rgba(139,92,246,.18),transparent 60%),linear-gradient(rgba(34,211,238,.055) 1px,transparent 1px),linear-gradient(90deg,rgba(34,211,238,.055) 1px,transparent 1px);background-size:auto,auto,28px 28px,28px 28px}
+.pm-root .custom-scrollbar{scrollbar-width:thin;scrollbar-color:rgba(100,116,139,.45) transparent}
+`;
+
+const readStorage = (key: string) => {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+const writeStorage = (key: string, value: string) => {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    return;
+  }
+};
+
+const visualStatus = (m: Machine): VisualStatus => (isHot(m) ? "overheat" : m.status);
+
+const BTN = "inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[11px] font-bold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:cursor-not-allowed disabled:opacity-40";
+const LABEL = "text-[9px] font-extrabold uppercase tracking-wide";
+
+function Card({ title, right, children, className = "", bodyClassName = "" }: { title: string; right?: React.ReactNode; children: React.ReactNode; className?: string; bodyClassName?: string }) {
+  const t = useTheme();
   return (
-    <svg {...common}>
-      <circle cx="12" cy="12" r="3" />
+    <section className={`flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border ${t.card} ${className}`}>
+      <div className={`flex min-h-[34px] flex-none items-center justify-between gap-2 border-b px-3 py-1.5 ${t.cardHead}`}>
+        <h3 className={`truncate text-xs font-extrabold ${t.title}`} title={title}>{title}</h3>
+        {right}
+      </div>
+      <div className={`min-h-0 flex-1 p-2.5 ${bodyClassName}`}>{children}</div>
+    </section>
+  );
+}
+
+function Segmented<V extends string>({ label, value, options, onChange }: { label: string; value: V; options: { value: V; label: string; icon?: React.ReactNode }[]; onChange: (v: V) => void }) {
+  const t = useTheme();
+  return (
+    <div className={`inline-flex items-center rounded-lg p-0.5 ${t.segWrap}`} role="group" aria-label={label}>
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          aria-pressed={value === o.value}
+          onClick={() => onChange(o.value)}
+          className={`inline-flex h-6 items-center gap-1 rounded-md px-2 text-[10px] font-bold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${value === o.value ? t.segOn : t.segOff}`}
+        >
+          {o.icon}
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function SparkIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+      <path d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8L12 2zM19 14l.9 2.6L22.5 17.5l-2.6.9L19 21l-.9-2.6-2.6-.9 2.6-.9L19 14zM5 15l.7 2 2 .7-2 .7L5 20.5l-.7-2-2-.7 2-.7L5 15z" />
     </svg>
   );
 }
 
-function AiRich({ text }: { text: string }) {
-  const sects = parseAi(text);
+function LineIcon({ d, className = "h-3.5 w-3.5" }: { d: string; className?: string }) {
   return (
-    <div className="space-y-3">
-      {sects.map((s, si) => {
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d={d} />
+    </svg>
+  );
+}
+
+const ICON = {
+  sun: "M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2M12 20v2M4 12H2M22 12h-2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19",
+  moon: "M21 13A9 9 0 1111 3a7 7 0 0010 10z",
+  close: "M6 6l12 12M18 6L6 18",
+  up: "M12 19V5M6 11l6-6 6 6",
+  down: "M12 5v14M6 13l6 6 6-6",
+  summary: "M5 4h14v16H5zM9 9h6M9 13h6M9 17h3",
+  data: "M4 20V10M10 20V4M16 20v-7M22 20H2",
+  risk: "M12 3l10 18H2L12 3zM12 10v5M12 18h.01",
+  action: "M5 12l5 5L20 7",
+  plain: "M12 9a3 3 0 100 6 3 3 0 000-6z",
+};
+
+function StatusBadge({ status }: { status: VisualStatus }) {
+  const s = useTheme().status[status];
+  return (
+    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[9px] font-extrabold ${s.badge}`}>
+      <span aria-hidden="true">{s.icon}</span>
+      {s.label}
+    </span>
+  );
+}
+
+function Auto({ text }: { text: string }) {
+  const t = useTheme();
+  const out: React.ReactNode[] = [];
+  let last = 0;
+  Array.from(text.matchAll(AUTO)).forEach((m, i) => {
+    const idx = m.index ?? 0;
+    if (idx > last) out.push(text.slice(last, idx));
+    const tok = m[0];
+    if (m[1]) {
+      out.push(
+        <span key={i} className={`rounded border px-1 py-px text-[10px] font-extrabold ${t.tone.plain}`}>
+          {tok}
+        </span>
+      );
+    } else if (m[2]) {
+      out.push(
+        <span key={i} className={`font-extrabold tabular-nums ${t.link}`}>
+          {tok}
+        </span>
+      );
+    } else {
+      out.push(
+        <span key={i} className={`rounded border px-1 py-px font-extrabold ${t.tone[toneOf(tok)]}`}>
+          {tok}
+        </span>
+      );
+    }
+    last = idx + tok.length;
+  });
+  if (last < text.length) out.push(text.slice(last));
+  return (
+    <>
+      {out.map((n, i) => (
+        <React.Fragment key={i}>{n}</React.Fragment>
+      ))}
+    </>
+  );
+}
+
+function RichInline({ text }: { text: string }) {
+  const t = useTheme();
+  const clean = text.replace(/\*\*\s*$/, "").replace(/`/g, "");
+  const parts = clean.split(/(\*\*[^*]+\*\*)/g).filter(Boolean);
+  return (
+    <>
+      {parts.map((p, i) =>
+        p.length > 4 && p.startsWith("**") && p.endsWith("**") ? (
+          <strong key={i} className={`rounded border px-1 py-px font-extrabold ${t.tone[toneOf(p.slice(2, -2))]}`}>
+            {p.slice(2, -2)}
+          </strong>
+        ) : (
+          <Auto key={i} text={p.replace(/\*\*/g, "")} />
+        )
+      )}
+    </>
+  );
+}
+
+function AiRich({ text }: { text: string }) {
+  const t = useTheme();
+  return (
+    <div className="space-y-2">
+      {parseAi(text).map((s, si) => {
         const key = themeOf(s.title);
-        const th = THEME[key];
+        const th = t.section[key];
         return (
-          <section key={si} className={`rounded border border-slate-200 border-l-4 ${th.border} ${th.bg} px-4 py-3`}>
+          <section key={si} className={`rounded-lg border border-l-4 px-3 py-2.5 ${th.box}`}>
             {s.title && (
-              <h4 className={`flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider font-mono mb-2 ${th.head}`}>
-                <SectIcon k={key} />
+              <h4 className={`mb-2 flex items-center gap-1.5 ${LABEL} ${th.head}`}>
+                <LineIcon d={ICON[key]} />
                 {s.title}
               </h4>
             )}
-            <div className="space-y-2 text-[13px] leading-relaxed text-slate-700">
+            <div className={`space-y-1.5 text-[11px] font-semibold leading-relaxed ${t.body}`}>
               {s.blocks.map((b, bi) => {
                 if (b.kind === "num") {
                   return (
-                    <div key={bi} className="flex gap-3 items-start">
-                      <span className={`shrink-0 w-5 h-5 mt-px rounded-full text-[10px] font-bold font-mono text-white flex items-center justify-center ${th.dot}`}>{b.n}</span>
+                    <div key={bi} className="flex items-start gap-2 sm:ml-[108px]">
+                      <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-black text-white ${th.dot}`}>{b.n}</span>
                       <span className="flex-1">
                         <RichInline text={b.text} />
                       </span>
@@ -679,8 +832,8 @@ function AiRich({ text }: { text: string }) {
                 }
                 if (b.kind === "sub") {
                   return (
-                    <div key={bi} className="flex gap-2 ml-5 text-[12px]">
-                      <span className="text-slate-400 shrink-0">–</span>
+                    <div key={bi} className="ml-5 flex gap-2">
+                      <span className={`shrink-0 ${t.muted}`}>–</span>
                       <span>
                         <RichInline text={b.text} />
                       </span>
@@ -689,10 +842,10 @@ function AiRich({ text }: { text: string }) {
                 }
                 if (b.kind === "bullet") {
                   const lab = b.text.match(/^\*\*([^*]+?)\s*:\s*\*\*\s*(.*)$/) || b.text.match(/^\*\*([^*]+?)\*\*\s*:\s*(.*)$/);
-                  if (lab && lab[2]) {
+                  if (lab) {
                     return (
                       <div key={bi} className="flex flex-col sm:flex-row sm:gap-3">
-                        <span className={`sm:w-32 shrink-0 text-[10px] font-bold uppercase tracking-wider font-mono pt-0.5 ${th.head}`}>{lab[1]}</span>
+                        <span className={`shrink-0 pt-0.5 sm:w-24 ${LABEL} ${th.head}`}>{lab[1]}</span>
                         <span className="flex-1">
                           <RichInline text={lab[2]} />
                         </span>
@@ -701,7 +854,7 @@ function AiRich({ text }: { text: string }) {
                   }
                   return (
                     <div key={bi} className="flex gap-2">
-                      <span className={`shrink-0 mt-2 w-1.5 h-1.5 rounded-full ${th.dot}`} />
+                      <span className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${th.dot}`} />
                       <span className="flex-1">
                         <RichInline text={b.text} />
                       </span>
@@ -721,24 +874,14 @@ function AiRich({ text }: { text: string }) {
     </div>
   );
 }
-/* AI-RICH-END */
 
-function WeeklyChart({
-  labels,
-  values,
-  plan,
-  liveIndex,
-}: {
-  labels: string[];
-  values: number[];
-  plan: number;
-  liveIndex: number;
-}) {
-  const W = 560;
-  const H = 230;
+function WeeklyChart({ labels, values, plan, liveIndex }: { labels: string[]; values: number[]; plan: number; liveIndex: number }) {
+  const c = useTheme().chart;
+  const W = 520;
+  const H = 210;
   const padX = 8;
-  const top = 24;
-  const bottom = 30;
+  const top = 22;
+  const bottom = 22;
   const innerH = H - top - bottom;
   const max = Math.max(plan * 1.15, ...values);
   const slot = (W - padX * 2) / values.length;
@@ -747,77 +890,119 @@ function WeeklyChart({
   const planY = y(plan);
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" role="img" aria-label="Production output per day versus plan">
+    <svg viewBox={`0 0 ${W} ${H}`} className="h-full max-h-full w-full" role="img" aria-label="Production output per day versus plan">
       {[0.25, 0.5, 0.75, 1].map((g) => (
-        <line key={g} x1={padX} x2={W - padX} y1={top + innerH * (1 - g)} y2={top + innerH * (1 - g)} stroke="#e2e8f0" strokeWidth="1" />
+        <line key={g} x1={padX} x2={W - padX} y1={top + innerH * (1 - g)} y2={top + innerH * (1 - g)} stroke={c.grid} />
       ))}
-      <line x1={padX} x2={W - padX} y1={planY} y2={planY} stroke="#f59e0b" strokeWidth="1.2" strokeDasharray="5 4" />
-      <text x={W - padX} y={planY - 4} textAnchor="end" fontSize="9" fill="#b45309" fontFamily="monospace">
-        DAILY PLAN {(plan / 1000).toFixed(1)}k
-      </text>
       {values.map((v, i) => {
         const x = padX + slot * i + (slot - barW) / 2;
         const live = i === liveIndex;
         return (
           <g key={i}>
-            <rect x={x} y={y(v)} width={barW} height={top + innerH - y(v)} rx="2" fill={live ? "#2dd4bf" : "#0d9488"} className={live ? "animate-pulse" : ""} />
-            <text x={x + barW / 2} y={y(v) - 5} textAnchor="middle" fontSize="9" fill="#334155" fontFamily="monospace" fontWeight="bold">
+            <title>{`${labels[i]}: ${n0(v)} pcs`}</title>
+            <rect x={x} y={y(v)} width={barW} height={top + innerH - y(v)} rx="3" fill={live ? c.barLive : c.bar} className={live ? "animate-pulse" : ""} />
+            <text x={x + barW / 2} y={y(v) - 5} textAnchor="middle" fontSize="10" fill={c.value} fontWeight="800">
               {(v / 1000).toFixed(1)}k
             </text>
-            <text x={x + barW / 2} y={H - 10} textAnchor="middle" fontSize="10" fill={live ? "#0f766e" : "#64748b"} fontFamily="monospace" fontWeight={live ? "bold" : "normal"}>
+            <text x={x + barW / 2} y={H - 6} textAnchor="middle" fontSize="10" fill={live ? c.axisLive : c.axis} fontWeight={live ? "800" : "600"}>
               {labels[i]}
             </text>
           </g>
         );
       })}
+      <line x1={padX} x2={W - padX} y1={planY} y2={planY} stroke={c.plan} strokeWidth="1.2" strokeDasharray="5 4" />
+      <text x={padX} y={11} fontSize="10" fill={c.planText} fontWeight="800">
+        - - DAILY PLAN {(plan / 1000).toFixed(1)}k
+      </text>
     </svg>
   );
 }
 
 function ThroughputChart({ data, nominal }: { data: number[]; nominal: number }) {
+  const c = useTheme().chart;
   const W = 400;
-  const H = 170;
-  const padL = 6;
-  const padR = 6;
-  const top = 14;
-  const bottom = 14;
+  const H = 210;
+  const pad = 6;
+  const top = 26;
+  const bottom = 8;
   const innerH = H - top - bottom;
   const max = Math.max(nominal * 1.25, ...data);
-  const min = 0;
-  const x = (i: number) => padL + (i / (data.length - 1)) * (W - padL - padR);
-  const y = (v: number) => top + innerH - ((v - min) / (max - min)) * innerH;
+  const x = (i: number) => pad + (i / (data.length - 1)) * (W - pad * 2);
+  const y = (v: number) => top + innerH - (v / max) * innerH;
   const line = data.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
-  const area = `${padL},${top + innerH} ${line} ${W - padR},${top + innerH}`;
+  const area = `${pad},${top + innerH} ${line} ${W - pad},${top + innerH}`;
   const last = data[data.length - 1] ?? 0;
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" role="img" aria-label="Live throughput per minute">
+    <svg viewBox={`0 0 ${W} ${H}`} className="h-full max-h-full w-full" role="img" aria-label="Live throughput per minute">
       <defs>
         <linearGradient id="thrGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#14b8a6" stopOpacity="0.35" />
-          <stop offset="100%" stopColor="#14b8a6" stopOpacity="0" />
+          <stop offset="0%" stopColor={c.line} stopOpacity="0.35" />
+          <stop offset="100%" stopColor={c.line} stopOpacity="0" />
         </linearGradient>
       </defs>
       {[0.25, 0.5, 0.75].map((g) => (
-        <line key={g} x1={padL} x2={W - padR} y1={top + innerH * g} y2={top + innerH * g} stroke="#e2e8f0" />
+        <line key={g} x1={pad} x2={W - pad} y1={top + innerH * g} y2={top + innerH * g} stroke={c.grid} />
       ))}
-      <line x1={padL} x2={W - padR} y1={y(nominal)} y2={y(nominal)} stroke="#f59e0b" strokeDasharray="5 4" />
-      <text x={padL + 2} y={y(nominal) - 4} fontSize="9" fill="#b45309" fontFamily="monospace">
-        TARGET {Math.round(nominal)}
-      </text>
       <polygon points={area} fill="url(#thrGrad)" />
-      <polyline points={line} fill="none" stroke="#0d9488" strokeWidth="1.8" strokeLinejoin="round" />
-      <circle cx={x(data.length - 1)} cy={y(last)} r="3.5" fill="#0d9488" />
-      <text x={W - padR - 6} y={y(last) - 8} textAnchor="end" fontSize="10" fill="#0f766e" fontFamily="monospace" fontWeight="bold">
+      <polyline points={line} fill="none" stroke={c.line} strokeWidth="2" strokeLinejoin="round" />
+      <line x1={pad} x2={W - pad} y1={y(nominal)} y2={y(nominal)} stroke={c.plan} strokeDasharray="5 4" />
+      <circle cx={x(data.length - 1)} cy={y(last)} r="3.5" fill={c.line} />
+      <text x={pad} y={12} fontSize="11" fill={c.planText} fontWeight="800">
+        - - TARGET {Math.round(nominal)}
+      </text>
+      <text x={W - pad} y={12} textAnchor="end" fontSize="12" fill={c.axisLive} fontWeight="900">
         {last} pcs/min
       </text>
     </svg>
   );
 }
 
-/* ============================================================================
- * PAGE
- * ========================================================================== */
+const GUIDE_TEXT: Record<1 | 2 | 3, { title: string; hint: string }> = {
+  1: { title: "Click AI Summary", hint: "Klik tombol AI Summary untuk membuat ringkasan produksi dari data mesin saat ini." },
+  2: { title: "Read the Summary", hint: "Baca Status, Output, OEE, Mesin Bermasalah, dan Aksi Prioritas. Setelah selesai, klik Lanjut." },
+  3: { title: "Close the Summary", hint: "Klik tombol Close untuk kembali ke dashboard." },
+};
+
+function GuideRing({ rounded = "rounded-xl" }: { rounded?: string }) {
+  return <span aria-hidden="true" className={`pointer-events-none absolute -inset-1 z-[89] animate-pulse border-2 border-blue-500 shadow-[0_0_0_4px_rgba(59,130,246,0.3)] ${rounded}`} />;
+}
+
+function GuideBubble({ step, arrow, className = "", nextLabel, nextDisabled, onNext, onBack, onSkip }: { step: 1 | 2 | 3; arrow: "up" | "down"; className?: string; nextLabel?: string; nextDisabled?: boolean; onNext?: () => void; onBack?: () => void; onSkip: () => void }) {
+  const t = useTheme();
+  const copy = GUIDE_TEXT[step];
+  return (
+    <div role="status" className={`z-[90] rounded-xl border p-3 text-left shadow-2xl ring-1 ${t.box} ${t.ring} ${className}`}>
+      <div className="flex items-center gap-2">
+        <LineIcon d={ICON[arrow]} className={`h-4 w-4 animate-bounce ${t.link}`} />
+        <span className={`rounded-full border px-1.5 py-0.5 text-[9px] font-extrabold ${t.tone.info}`}>Step {step} / 3</span>
+        <span className="ml-auto flex items-center gap-1" aria-hidden="true">
+          {[1, 2, 3].map((n) => (
+            <span key={n} className={`h-1.5 rounded-full ${n === step ? "w-4 bg-blue-600" : "w-1.5 bg-slate-400/50"}`} />
+          ))}
+        </span>
+      </div>
+      <p className={`mt-2 text-xs font-extrabold ${t.strong}`}>{copy.title}</p>
+      <p className={`mt-0.5 text-[10px] font-medium leading-relaxed ${t.label}`}>{copy.hint}</p>
+      <div className="mt-2 flex items-center gap-1.5">
+        <button type="button" onClick={onSkip} className={`mr-auto text-[10px] font-bold hover:underline ${t.muted}`}>
+          Lewati
+        </button>
+        {onBack && (
+          <button type="button" onClick={onBack} className={`${BTN} !h-7 ${t.btnGhost}`}>
+            Kembali
+          </button>
+        )}
+        {onNext && (
+          <button type="button" onClick={onNext} disabled={nextDisabled} className={`${BTN} !h-7 border-blue-600 bg-blue-600 text-white hover:bg-blue-700`}>
+            {nextLabel}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 const AI_INITIAL: AiState = { open: false, loading: false, text: "", source: null, note: "", stamp: "", chips: [] };
 
 export default function DashboardPage() {
@@ -830,28 +1015,44 @@ export default function DashboardPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [ai, setAi] = useState<AiState>(AI_INITIAL);
   const [copied, setCopied] = useState(false);
+  const [mode, setMode] = useState<ThemeMode>("light");
+  const [guide, setGuide] = useState<GuideStep>(0);
   const reqRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
+  const t = THEMES[mode];
 
-  /* ---- clock (client only → aman untuk hydration) ---- */
   useEffect(() => {
-    setNow(new Date());
-    const t = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(t);
+    const saved = readStorage(THEME_KEY);
+    if (saved === "light" || saved === "dark") setMode(saved);
+    if (!readStorage(GUIDE_KEY)) setGuide(1);
   }, []);
 
-  /* ---- IoT simulation loop ---- */
+  const changeMode = (next: ThemeMode) => {
+    setMode(next);
+    writeStorage(THEME_KEY, next);
+  };
+
+  const finishGuide = useCallback(() => {
+    setGuide(0);
+    writeStorage(GUIDE_KEY, "1");
+  }, []);
+
+  useEffect(() => {
+    setNow(new Date());
+    const timer = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
   useEffect(() => {
     if (!live) return;
-    const t = setInterval(() => {
+    const timer = setInterval(() => {
       const next = step(simRef.current);
       simRef.current = next;
       setSim(next);
     }, TICK_MS);
-    return () => clearInterval(t);
+    return () => clearInterval(timer);
   }, [live]);
 
-  /* ---- cleanup request saat unmount ---- */
   useEffect(() => {
     return () => abortRef.current?.abort();
   }, []);
@@ -872,18 +1073,14 @@ export default function DashboardPage() {
     return { thisWeek, lastWeek: mk(7) };
   }, [dayKey]);
 
-  const weeklyValues =
-    range === "This Week"
-      ? [...THIS_WEEK_RATIO.map((r) => r * metrics.plan), metrics.output]
-      : LAST_WEEK_RATIO.map((r) => r * metrics.plan);
+  const weeklyValues = range === "This Week" ? [...THIS_WEEK_RATIO.map((r) => r * metrics.plan), metrics.output] : LAST_WEEK_RATIO.map((r) => r * metrics.plan);
 
   const nominalRate = useMemo(() => sim.machines.reduce((s, m) => s + (m.uph * 0.9) / 60, 0), [sim.machines]);
 
   const shift = now ? (now.getHours() >= 7 && now.getHours() < 15 ? "Shift 1" : now.getHours() >= 15 && now.getHours() < 23 ? "Shift 2" : "Shift 3") : "Shift -";
   const selected = selectedId ? sim.machines.find((m) => m.id === selectedId) ?? null : null;
-  const visibleAlerts = showAllAlerts ? sim.alerts.slice(0, 15) : sim.alerts.slice(0, 5);
+  const visibleAlerts = sim.alerts.slice(0, showAllAlerts ? 40 : 5);
 
-  /* ---- actions ---- */
   const injectFault = () => {
     const cur = simRef.current;
     const cands = cur.machines.map((m, i) => (m.status === "running" && m.temp <= m.limit ? i : -1)).filter((i) => i >= 0);
@@ -909,16 +1106,20 @@ export default function DashboardPage() {
     reqRef.current++;
     abortRef.current?.abort();
     setAi((p) => ({ ...p, open: false, loading: false }));
-  }, []);
+    if (guide === 3) finishGuide();
+    else if (guide === 2) setGuide(1);
+  }, [guide, finishGuide]);
 
   useEffect(() => {
-    if (!ai.open) return;
+    if (!ai.open && guide === 0) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closeAi();
+      if (e.key !== "Escape") return;
+      if (ai.open) closeAi();
+      else finishGuide();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [ai.open, closeAi]);
+  }, [ai.open, guide, closeAi, finishGuide]);
 
   const generateSummary = useCallback(async () => {
     const snapSim = simRef.current;
@@ -940,6 +1141,7 @@ export default function DashboardPage() {
     const timeout = setTimeout(() => controller.abort(), 45000);
 
     setCopied(false);
+    setGuide((g) => (g === 1 ? 2 : g));
     setAi({ open: true, loading: true, text: "", source: null, note: "", stamp, chips });
 
     const prompt = [
@@ -975,7 +1177,7 @@ export default function DashboardPage() {
       const data = (await res.json().catch(() => ({}))) as { reply?: string; error?: string };
       if (reqId !== reqRef.current) return;
       if (!res.ok || data.error || !data.reply) throw new Error(data.error || `HTTP ${res.status}`);
-      setAi((p) => ({ ...p, loading: false, text: data.reply as string, source: "ai", note: `Generated by TransAI · model ${AI_MODEL} via /api/chat` }));
+      setAi((p) => ({ ...p, loading: false, text: data.reply as string, source: "ai", note: `Generated by Terra AI` }));
     } catch (err) {
       if (reqId !== reqRef.current) return;
       const reason = err instanceof Error ? err.message : "unknown error";
@@ -997,432 +1199,342 @@ export default function DashboardPage() {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
-      /* clipboard tidak tersedia */
+      return;
     }
   };
 
-  /* ---- derived card values ---- */
   const offline = metrics.down + metrics.maint;
   const qualityPct = metrics.quality * 100;
-  const alertDot: Record<AlertType, string> = {
-    error: "bg-rose-500 shadow-[0_0_3px_#f43f5e]",
-    warning: "bg-amber-500 shadow-[0_0_3px_#f59e0b]",
-    success: "bg-teal-500 shadow-[0_0_3px_#14b8a6]",
-    info: "bg-blue-500 shadow-[0_0_3px_#3b82f6]",
+  const alertTone: Record<AlertType, { dot: string; icon: string }> = {
+    error: { dot: "bg-rose-500", icon: "×" },
+    warning: { dot: "bg-amber-500", icon: "!" },
+    success: { dot: "bg-emerald-500", icon: "✓" },
+    info: { dot: "bg-blue-500", icon: "i" },
   };
 
+  const kpis: { label: string; value: string; meta: string; tone: Tone; dot: string }[] = [
+    { label: "Total Output", value: n0(metrics.output), meta: `${p1(metrics.planPct)}% of plan`, tone: "info", dot: "bg-blue-500" },
+    { label: "Active Machines", value: `${metrics.running}/${metrics.total}`, meta: offline > 0 ? `× ${offline} Offline · ${metrics.idle} Idle` : `✓ All Online · ${metrics.idle} Idle`, tone: offline > 0 ? "bad" : "good", dot: "bg-emerald-500" },
+    { label: "Quality (OQC)", value: `${qualityPct.toFixed(1)}%`, meta: `${qualityPct >= QUALITY_TARGET ? "✓" : "×"} Target ${QUALITY_TARGET}%`, tone: qualityPct >= QUALITY_TARGET ? "good" : "bad", dot: "bg-teal-500" },
+    { label: "Pending Maint.", value: String(metrics.pending), meta: metrics.pending > 0 ? "! Needs Attention" : "✓ On Schedule", tone: metrics.pending > 0 ? "warn" : "good", dot: "bg-amber-500" },
+    { label: "OEE", value: `${p1(metrics.oee)}%`, meta: metrics.oee >= 0.75 ? "✓ Healthy" : "! Below 75%", tone: metrics.oee >= 0.75 ? "good" : "warn", dot: "bg-indigo-500" },
+    { label: "Availability", value: `${p1(metrics.availability)}%`, meta: "Run / Available", tone: "plain", dot: "bg-sky-500" },
+    { label: "Performance", value: `${p1(metrics.avgPerf)}%`, meta: "Avg Speed", tone: "plain", dot: "bg-violet-500" },
+    { label: "Energy Load", value: `${n0(metrics.energy)} kW`, meta: "Live Power", tone: "plain", dot: "bg-orange-500" },
+    { label: "NG Parts", value: n0(metrics.reject), meta: "Reject Today", tone: metrics.reject > 0 ? "bad" : "good", dot: "bg-rose-500" },
+  ];
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 font-sans antialiased selection:bg-teal-500/20 p-4 md:p-6 flex flex-col gap-6 animate-in fade-in duration-500">
-      {/* Header Dashboard */}
-      <header className="bg-white border border-slate-200 rounded shadow-sm px-6 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-3 flex-wrap">
-            <h2 className="text-md font-bold tracking-wider text-slate-800 uppercase">Production Monitoring</h2>
-            <span
-              className={`inline-flex items-center gap-1.5 text-[10px] font-bold font-mono px-2 py-0.5 rounded border ${
-                live ? "text-teal-700 bg-teal-50 border-teal-200" : "text-slate-500 bg-slate-100 border-slate-300"
-              }`}
-            >
-              <span className={`w-1.5 h-1.5 rounded-full ${live ? "bg-teal-500 animate-pulse" : "bg-slate-400"}`} />
-              {live ? "IoT LIVE" : "PAUSED"}
-            </span>
+    <ThemeContext.Provider value={t}>
+      <style dangerouslySetInnerHTML={{ __html: GLOBAL_CSS }} />
+      <div className={`pm-root flex min-h-screen w-full min-w-0 flex-col gap-3 p-3 font-sans text-sm antialiased transition-colors xl:h-screen xl:min-h-[620px] xl:overflow-hidden ${t.root}`}>
+        {guide === 1 && <div className="fixed inset-0 z-[88] bg-slate-950/60" aria-hidden="true" />}
+
+        <header className={`flex flex-none flex-col justify-between gap-2 rounded-xl border px-3 py-2 lg:flex-row lg:items-center ${t.header}`}>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className={`text-sm font-black uppercase tracking-tight ${t.strong}`}>Production Monitoring</h2>
+              <span role="status" className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[9px] font-extrabold ${live ? t.tone.good : t.tone.plain}`}>
+                <span className={`h-1.5 w-1.5 rounded-full ${live ? "animate-pulse bg-emerald-500" : "bg-slate-400"}`} />
+                {live ? "IoT LIVE" : "PAUSED"}
+              </span>
+              {mode === "dark" && <span className={`rounded-full border px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider ${t.tone.info}`}>✦ AI Core Online</span>}
+            </div>
+            <p className={`truncate text-[10px] font-medium tabular-nums ${t.label}`}>
+              {now ? now.toLocaleTimeString("en-GB") : "--:--:--"} · {shift} · tick #{sim.tick} · {metrics.total} machines · {LINES.length} lines
+            </p>
           </div>
-          <p className="text-xs font-mono text-slate-500 mt-0.5">
-            Overview of real-time production metrics and equipment status · {metrics.total} machines · {LINES.length} lines
-          </p>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Segmented
+              label="Theme"
+              value={mode}
+              onChange={changeMode}
+              options={[
+                { value: "light", label: "Light", icon: <LineIcon d={ICON.sun} className="h-3 w-3" /> },
+                { value: "dark", label: "Dark AI", icon: <LineIcon d={ICON.moon} className="h-3 w-3" /> },
+              ]}
+            />
+            <button type="button" onClick={() => setGuide(1)} className={`${BTN} ${t.btnGhost}`} title="Tampilkan lagi panduan langkah">
+              Guide
+            </button>
+            <button type="button" onClick={() => setLive((v) => !v)} className={`${BTN} ${t.btnGhost}`}>
+              {live ? "Pause" : "Resume"}
+            </button>
+            <button type="button" onClick={injectFault} className={`${BTN} ${t.btnWarn}`} title="Memicu lonjakan suhu pada satu mesin acak untuk menguji alert dan AI Summary">
+              Simulate Fault
+            </button>
+            <div className={`relative ${guide === 1 ? "z-[89]" : ""}`}>
+              <button type="button" onClick={generateSummary} className={`${BTN} border-transparent ${t.cta}`}>
+                <SparkIcon />
+                AI Summary
+              </button>
+              {guide === 1 && (
+                <>
+                  <GuideRing />
+                  <GuideBubble step={1} arrow="up" onSkip={finishGuide} className="fixed inset-x-3 bottom-3 sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-0 sm:top-full sm:mt-3 sm:w-72" />
+                </>
+              )}
+            </div>
+          </div>
+        </header>
+
+        <div className="grid flex-none grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-9">
+          {kpis.map((k) => (
+            <div key={k.label} className={`min-w-0 rounded-lg border px-2.5 py-1.5 ${t.card}`} title={`${k.label}: ${k.value} (${k.meta})`}>
+              <p className={`flex items-center gap-1.5 truncate ${LABEL} ${t.label}`}>
+                <span className={`h-2 w-2 shrink-0 rounded-full ${k.dot}`} />
+                {k.label}
+              </p>
+              <p className={`mt-0.5 truncate text-base font-black tabular-nums ${t.strong}`}>{k.value}</p>
+              <span className={`inline-block max-w-full truncate rounded-full border px-1.5 text-[8px] font-extrabold ${t.tone[k.tone]}`}>{k.meta}</span>
+            </div>
+          ))}
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="text-right font-mono mr-2 hidden md:block">
-            <p className="text-sm font-bold text-slate-700 leading-none">{now ? now.toLocaleTimeString("en-GB") : "--:--:--"}</p>
-            <p className="text-[10px] text-slate-500 mt-1">{shift} · tick #{sim.tick}</p>
-          </div>
-          <button
-            onClick={() => setLive((v) => !v)}
-            className="px-3 py-2 rounded border border-slate-300 bg-white text-[11px] font-bold font-mono uppercase tracking-wider text-slate-600 hover:bg-slate-100 transition-colors"
-          >
-            {live ? "Pause" : "Resume"}
-          </button>
-          <button
-            onClick={injectFault}
-            className="px-3 py-2 rounded border border-amber-300 bg-amber-50 text-[11px] font-bold font-mono uppercase tracking-wider text-amber-700 hover:bg-amber-100 transition-colors"
-            title="Memicu lonjakan suhu pada satu mesin acak untuk menguji alert dan AI Summary"
-          >
-            Simulate Fault
-          </button>
-          <button
-            onClick={generateSummary}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded bg-gradient-to-r from-teal-600 to-emerald-600 text-white text-[11px] font-bold font-mono uppercase tracking-wider shadow-sm hover:from-teal-700 hover:to-emerald-700 transition-all focus:outline-none focus:ring-2 focus:ring-teal-500/40"
-          >
-            <SparkIcon />
-            AI Summary
-          </button>
-        </div>
-      </header>
-
-      {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 p-5 rounded shadow-sm hover:border-teal-300 transition-colors">
-          <h3 className="text-[11px] font-bold text-teal-700 uppercase tracking-wider font-mono border-b border-slate-100 pb-1.5 mb-2">Total Output</h3>
-          <div className="flex items-baseline gap-2 flex-wrap">
-            <span className="text-2xl font-bold text-slate-800 font-mono">{n0(metrics.output)}</span>
-            <span className="text-[10px] text-teal-700 font-bold font-mono bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded">{p1(metrics.planPct)}% of plan</span>
-          </div>
-          <div className="mt-3 h-1.5 w-full bg-slate-100 rounded overflow-hidden">
-            <div className="h-full bg-teal-500 transition-all duration-700" style={{ width: `${Math.min(100, metrics.planPct * 100)}%` }} />
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200 p-5 rounded shadow-sm hover:border-teal-300 transition-colors">
-          <h3 className="text-[11px] font-bold text-teal-700 uppercase tracking-wider font-mono border-b border-slate-100 pb-1.5 mb-2">Active Machines</h3>
-          <div className="flex items-baseline gap-2 flex-wrap">
-            <span className="text-2xl font-bold text-slate-800 font-mono">
-              {metrics.running}
-              <span className="text-sm text-slate-400">/{metrics.total}</span>
-            </span>
-            {offline > 0 ? (
-              <span className="text-[10px] text-rose-700 font-bold font-mono bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded">-{offline} Offline</span>
-            ) : (
-              <span className="text-[10px] text-teal-700 font-bold font-mono bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded">All Online</span>
-            )}
-            {metrics.idle > 0 && (
-              <span className="text-[10px] text-slate-600 font-bold font-mono bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded">{metrics.idle} Idle</span>
-            )}
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200 p-5 rounded shadow-sm hover:border-teal-300 transition-colors">
-          <h3 className="text-[11px] font-bold text-teal-700 uppercase tracking-wider font-mono border-b border-slate-100 pb-1.5 mb-2">Quality Rate (OQC)</h3>
-          <div className="flex items-baseline gap-2 flex-wrap">
-            <span className={`text-2xl font-bold font-mono ${qualityPct >= QUALITY_TARGET ? "text-teal-600" : "text-rose-600"}`}>{qualityPct.toFixed(1)}%</span>
-            <span className="text-[10px] text-teal-700 font-bold font-mono bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded">Target: {QUALITY_TARGET}%</span>
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200 p-5 rounded shadow-sm hover:border-teal-300 transition-colors">
-          <h3 className="text-[11px] font-bold text-teal-700 uppercase tracking-wider font-mono border-b border-slate-100 pb-1.5 mb-2">Pending Maintenance</h3>
-          <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-slate-800 font-mono">{metrics.pending}</span>
-            {metrics.pending > 0 ? (
-              <span className="text-[10px] text-amber-700 font-bold font-mono bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded">Needs Attention</span>
-            ) : (
-              <span className="text-[10px] text-teal-700 font-bold font-mono bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded">On Schedule</span>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Secondary KPI strip */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-        {[
-          { label: "OEE", value: `${p1(metrics.oee)}%`, tone: metrics.oee >= 0.75 ? "text-teal-700" : "text-amber-700" },
-          { label: "Availability", value: `${p1(metrics.availability)}%`, tone: "text-slate-800" },
-          { label: "Performance", value: `${p1(metrics.avgPerf)}%`, tone: "text-slate-800" },
-          { label: "Energy Load", value: `${n0(metrics.energy)} kW`, tone: "text-slate-800" },
-          { label: "NG Parts", value: n0(metrics.reject), tone: metrics.reject > 0 ? "text-rose-700" : "text-slate-800" },
-        ].map((k) => (
-          <div key={k.label} className="bg-white border border-slate-200 rounded shadow-sm px-4 py-3">
-            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider font-mono">{k.label}</p>
-            <p className={`text-lg font-bold font-mono mt-0.5 ${k.tone}`}>{k.value}</p>
-          </div>
-        ))}
-      </div>
-
-      {/* Weekly chart + Alerts */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <Card className="lg:col-span-2 min-h-[350px] flex flex-col">
-          <CardTitle
+        <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-12 xl:grid-rows-2">
+          <Card
+            className="h-64 lg:col-span-6 xl:col-span-5 xl:h-auto"
+            title="Production Output (Weekly)"
             right={
-              <select
+              <Segmented
+                label="Week range"
                 value={range}
-                onChange={(e) => setRange(e.target.value as "This Week" | "Last Week")}
-                className="bg-white border border-slate-300 text-[10px] text-slate-700 rounded px-2 py-1 outline-none focus:border-teal-500 font-mono transition-colors shadow-sm"
-              >
-                <option>This Week</option>
-                <option>Last Week</option>
-              </select>
+                onChange={setRange}
+                options={[
+                  { value: "This Week", label: "This Week" },
+                  { value: "Last Week", label: "Last Week" },
+                ]}
+              />
             }
           >
-            Production Output (Weekly)
-          </CardTitle>
-          <div className="flex-1 flex items-center">
-            <WeeklyChart
-              labels={range === "This Week" ? dayLabels.thisWeek : dayLabels.lastWeek}
-              values={weeklyValues}
-              plan={metrics.plan}
-              liveIndex={range === "This Week" ? 6 : -1}
-            />
-          </div>
-          <p className="text-[10px] font-mono text-slate-400 mt-2">Bar “Today” bergerak live mengikuti telemetri mesin (pcs).</p>
-        </Card>
+            <WeeklyChart labels={range === "This Week" ? dayLabels.thisWeek : dayLabels.lastWeek} values={weeklyValues} plan={metrics.plan} liveIndex={range === "This Week" ? 6 : -1} />
+          </Card>
 
-        <Card className="flex flex-col">
-          <CardTitle>Recent Alerts</CardTitle>
-          <div className={`space-y-2.5 flex-1 pr-2 custom-scrollbar ${showAllAlerts ? "max-h-[420px] overflow-y-auto" : "overflow-y-auto"}`}>
+          <Card className="h-64 lg:col-span-6 xl:col-span-4 xl:h-auto" title="Live Throughput" right={<span className={`text-[9px] font-medium ${t.muted}`}>update tiap {TICK_MS / 1000} detik</span>}>
+            <ThroughputChart data={sim.history} nominal={nominalRate} />
+          </Card>
+
+          <Card
+            className="h-64 lg:col-span-12 xl:col-span-3 xl:h-auto"
+            title="Recent Alerts"
+            bodyClassName="custom-scrollbar space-y-1.5 overflow-y-auto"
+            right={
+              <button type="button" aria-pressed={showAllAlerts} onClick={() => setShowAllAlerts((v) => !v)} className={`shrink-0 text-[10px] font-bold hover:underline ${t.link}`}>
+                {showAllAlerts ? "Show Less" : "View All"}
+              </button>
+            }
+          >
             {visibleAlerts.map((alert) => (
-              <div key={alert.id} className="flex gap-3 items-start p-3 rounded bg-slate-50 border border-slate-200 hover:bg-slate-100 transition-colors font-mono animate-in fade-in slide-in-from-top-1 duration-300">
-                <div className={`w-1.5 h-1.5 mt-1.5 rounded-full shrink-0 ${alertDot[alert.type]}`} />
-                <div>
-                  <p className="text-[11px] font-semibold text-slate-700 leading-snug">{alert.msg}</p>
-                  <p className="text-[10px] text-slate-500 mt-1">{alert.time}</p>
-                </div>
+              <div key={alert.id} className={`flex items-start gap-2 rounded-lg border px-2 py-1.5 ${t.box}`}>
+                <span className={`mt-px flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full text-[9px] font-black text-white ${alertTone[alert.type].dot}`} title={alert.type}>
+                  {alertTone[alert.type].icon}
+                </span>
+                <p className={`min-w-0 flex-1 text-[10px] font-semibold leading-snug ${t.body}`}>{alert.msg}</p>
+                <span className={`shrink-0 text-[9px] tabular-nums ${t.muted}`}>{alert.time}</span>
               </div>
             ))}
-          </div>
-          <button
-            onClick={() => setShowAllAlerts((v) => !v)}
-            className="w-full mt-4 py-2 rounded border border-slate-200 text-[11px] font-bold text-slate-500 hover:text-slate-700 hover:bg-slate-100 transition-all uppercase tracking-wider font-mono"
-          >
-            {showAllAlerts ? "SHOW LESS" : "VIEW ALL ALERTS"}
-          </button>
-        </Card>
-      </div>
+          </Card>
 
-      {/* Lines + live throughput */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <Card className="lg:col-span-2">
-          <CardTitle>Production Lines</CardTitle>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left font-mono text-[11px] min-w-[560px]">
-              <thead>
-                <tr className="text-slate-500 uppercase tracking-wider text-[10px] border-b border-slate-100">
-                  <th className="py-2 pr-3 font-bold">Line</th>
-                  <th className="py-2 pr-3 font-bold">Machines</th>
-                  <th className="py-2 pr-3 font-bold text-right">Output</th>
-                  <th className="py-2 pr-3 font-bold w-40">Plan Progress</th>
-                  <th className="py-2 pr-3 font-bold text-right">NG</th>
-                  <th className="py-2 font-bold text-right">Avg Temp</th>
+          <Card className="lg:col-span-12 xl:col-span-5" title="Production Lines" bodyClassName="custom-scrollbar overflow-auto !p-0">
+            <table className="w-full min-w-[460px] border-separate border-spacing-0 text-left text-[11px]">
+              <thead className={`sticky top-0 z-10 ${t.tableHead}`}>
+                <tr className="text-[10px] uppercase tracking-wide">
+                  {["Line", "Run", "Output", "Plan Progress", "NG", "Temp"].map((h) => (
+                    <th key={h} className={`whitespace-nowrap border-b px-2.5 py-1.5 font-extrabold ${t.divider}`}>{h}</th>
+                  ))}
                 </tr>
               </thead>
-              <tbody>
+              <tbody className={t.body}>
                 {metrics.lines.map((l) => {
                   const pct = l.output / l.plan;
                   const ng = l.output ? l.reject / l.output : 0;
+                  const cell = `whitespace-nowrap border-b px-2.5 py-1 ${t.divider}`;
                   return (
-                    <tr key={l.def.code} className="border-b border-slate-50 hover:bg-slate-50 transition-colors">
-                      <td className="py-2.5 pr-3">
-                        <span className="font-bold text-slate-800">{l.def.name}</span>
-                        <span className="ml-2 text-[10px] text-slate-400">{l.def.code}</span>
+                    <tr key={l.def.code} className={`transition-colors ${t.rowHover}`}>
+                      <td className={`${cell} max-w-[150px]`} title={`${l.def.name} (${l.def.code})`}>
+                        <p className={`truncate font-extrabold ${t.strong}`}>{l.def.name}</p>
                       </td>
-                      <td className="py-2.5 pr-3 text-slate-700">
-                        <span className={l.running < l.total ? "text-amber-700 font-bold" : ""}>{l.running}</span>/{l.total}
+                      <td className={`${cell} tabular-nums`}>
+                        <span className={`rounded-full border px-1.5 text-[9px] font-extrabold ${l.running < l.total ? t.tone.warn : t.tone.good}`}>
+                          {l.running < l.total ? "!" : "✓"} {l.running}/{l.total}
+                        </span>
                       </td>
-                      <td className="py-2.5 pr-3 text-right text-slate-800 font-bold">{n0(l.output)}</td>
-                      <td className="py-2.5 pr-3">
+                      <td className={`${cell} font-extrabold tabular-nums ${t.strong}`}>{n0(l.output)}</td>
+                      <td className={`${cell} w-32`}>
                         <div className="flex items-center gap-2">
-                          <div className="h-1.5 flex-1 bg-slate-100 rounded overflow-hidden">
-                            <div className={`h-full transition-all duration-700 ${pct >= 0.5 ? "bg-teal-500" : "bg-amber-500"}`} style={{ width: `${Math.min(100, pct * 100)}%` }} />
+                          <div className={`h-1.5 flex-1 overflow-hidden rounded-full ${t.track}`}>
+                            <div className={`h-full transition-all duration-700 ${pct >= 0.5 ? "bg-blue-500" : "bg-amber-500"}`} style={{ width: `${Math.min(100, pct * 100)}%` }} />
                           </div>
-                          <span className="w-10 text-right text-slate-600">{(pct * 100).toFixed(0)}%</span>
+                          <span className="w-7 text-right text-[10px] tabular-nums">{(pct * 100).toFixed(0)}%</span>
                         </div>
                       </td>
-                      <td className={`py-2.5 pr-3 text-right font-bold ${ng * 100 > 100 - QUALITY_TARGET ? "text-rose-700" : "text-slate-700"}`}>{(ng * 100).toFixed(1)}%</td>
-                      <td className="py-2.5 text-right text-slate-700">{l.avgTemp ? `${Math.round(l.avgTemp)}°C` : "-"}</td>
+                      <td className={`${cell} font-bold tabular-nums ${ng * 100 > 100 - QUALITY_TARGET ? "text-rose-500" : ""}`}>{(ng * 100).toFixed(1)}%</td>
+                      <td className={`${cell} tabular-nums`}>{l.avgTemp ? `${Math.round(l.avgTemp)}°C` : "-"}</td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
-          </div>
-        </Card>
+          </Card>
 
-        <Card>
-          <CardTitle>Live Throughput</CardTitle>
-          <ThroughputChart data={sim.history} nominal={nominalRate} />
-          <p className="text-[10px] font-mono text-slate-400 mt-2">Total pcs / menit dari seluruh mesin RUNNING (update tiap {TICK_MS / 1000} detik).</p>
-        </Card>
-      </div>
-
-      {/* Machine floor map + detail */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <Card className="lg:col-span-2">
-          <CardTitle
-            right={
-              <div className="hidden sm:flex items-center gap-3 text-[10px] font-mono text-slate-500">
-                {(["running", "idle", "down", "maintenance"] as Status[]).map((s) => (
-                  <span key={s} className="inline-flex items-center gap-1">
-                    <span className={`w-2 h-2 rounded-sm border ${STATUS_STYLE[s].split(" ").slice(0, 2).join(" ")}`} />
-                    {s}
-                  </span>
-                ))}
-              </div>
-            }
-          >
-            Machine Floor Map (IoT)
-          </CardTitle>
-          <div className="space-y-3">
+          <Card className="lg:col-span-8 xl:col-span-4" title="Machine Floor Map (IoT)" bodyClassName="custom-scrollbar flex flex-col gap-1 overflow-auto !py-1.5">
+            <div className={`flex flex-wrap gap-x-2.5 gap-y-1 text-[9px] font-bold ${t.label}`}>
+              {(["running", "idle", "down", "maintenance", "overheat"] as VisualStatus[]).map((s) => (
+                <span key={s} className="inline-flex items-center gap-1">
+                  <span className={`h-2 w-2 rounded-full ${t.status[s].dot}`} />
+                  {t.status[s].icon} {t.status[s].label}
+                </span>
+              ))}
+            </div>
             {LINES.map((L) => (
-              <div key={L.code} className="flex items-start gap-3">
-                <div className="w-24 shrink-0 pt-1.5 font-mono">
-                  <p className="text-[10px] font-bold text-slate-700 uppercase leading-tight">{L.code}</p>
-                  <p className="text-[9px] text-slate-400 leading-tight">{L.name}</p>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
+              <div key={L.code} className="flex items-start gap-2">
+                <div className={`w-9 shrink-0 pt-1.5 ${LABEL} ${t.label}`} title={L.name}>{L.code}</div>
+                <div className="flex flex-1 flex-wrap gap-1">
                   {sim.machines
                     .filter((m) => m.line === L.code)
                     .map((m) => {
-                      const hot = isHot(m);
-                      const style = hot ? "bg-amber-100 border-amber-500 text-amber-800 animate-pulse" : STATUS_STYLE[m.status];
+                      const s = t.status[visualStatus(m)];
+                      const no = m.id.split("-").pop();
+                      const info = `${machineLabel(m)} · ${s.label} · ${Math.round(m.temp)}°C`;
                       return (
                         <button
                           key={m.id}
+                          type="button"
                           onClick={() => setSelectedId(m.id)}
-                          title={`${machineLabel(m)} · ${hot ? "OVERHEAT" : STATUS_LABEL[m.status]} · ${Math.round(m.temp)}°C`}
-                          className={`w-11 h-11 rounded border font-mono text-center leading-none transition-colors ${style} ${selectedId === m.id ? "ring-2 ring-teal-500 ring-offset-1" : ""}`}
+                          title={info}
+                          aria-label={info}
+                          aria-pressed={selectedId === m.id}
+                          className={`h-7 w-7 rounded-md border text-center leading-none transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${s.tile} ${selectedId === m.id ? `ring-2 ${t.ring}` : ""}`}
                         >
-                          <span className="block text-[10px] font-bold">{m.id.split("-").pop()}</span>
-                          <span className="block text-[9px] mt-1 opacity-80">{Math.round(m.temp)}°</span>
+                          <span className="block text-[9px] font-extrabold tabular-nums">{no}</span>
+                          <span className="block text-[8px] font-black" aria-hidden="true">{s.icon}</span>
                         </button>
                       );
                     })}
                 </div>
               </div>
             ))}
-          </div>
-        </Card>
+          </Card>
 
-        <Card>
-          <CardTitle>Machine Telemetry</CardTitle>
-          {selected ? (
-            <div className="font-mono">
-              <p className="text-sm font-bold text-slate-800">{selected.id}</p>
-              <p className="text-[11px] text-slate-500 mb-3">{machineLabel(selected)}</p>
-              <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-[11px]">
-                {[
-                  ["Status", isHot(selected) ? "OVERHEAT" : STATUS_LABEL[selected.status]],
-                  ["Temperature", `${Math.round(selected.temp)} / ${selected.limit}°C`],
-                  ["Pressure", `${Math.round(selected.pressure)} bar`],
-                  ["Cycle Time", `${(3600 / selected.uph).toFixed(1)} s/pc`],
-                  ["Performance", selected.status === "running" ? `${(selected.perf * 100).toFixed(0)}%` : "-"],
-                  ["Power", `${selected.kw} kW rated`],
-                  ["Output", n0(selected.output)],
-                  ["NG", `${n0(selected.reject)} (${selected.output ? ((selected.reject / selected.output) * 100).toFixed(1) : "0.0"}%)`],
-                ].map(([k, v]) => (
-                  <div key={k}>
-                    <dt className="text-[10px] uppercase tracking-wider text-slate-400">{k}</dt>
-                    <dd className={`font-bold ${k === "Status" && (selected.status === "down" || isHot(selected)) ? "text-rose-700" : "text-slate-800"}`}>{v}</dd>
-                  </div>
-                ))}
-              </dl>
-              <div className="mt-4">
-                <div className="flex justify-between text-[10px] uppercase tracking-wider text-slate-400 mb-1">
-                  <span>Wear</span>
-                  <span className={selected.wear >= 80 ? "text-amber-700 font-bold" : ""}>{selected.wear.toFixed(0)}%</span>
-                </div>
-                <div className="h-1.5 bg-slate-100 rounded overflow-hidden">
-                  <div className={`h-full transition-all duration-700 ${selected.wear >= 80 ? "bg-amber-500" : "bg-teal-500"}`} style={{ width: `${selected.wear}%` }} />
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="border border-dashed border-slate-300 rounded bg-slate-50 p-6 text-center font-mono">
-              <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">No Machine Selected</p>
-              <p className="text-[10px] text-slate-400">Klik salah satu mesin pada floor map untuk melihat telemetri sensor.</p>
-            </div>
-          )}
-        </Card>
-      </div>
-
-      {/* AI Summary popup */}
-      {ai.open && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-in fade-in duration-200"
-          onClick={closeAi}
-          role="presentation"
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="ai-summary-title"
-            className="w-full max-w-2xl max-h-[85vh] flex flex-col bg-white border border-slate-200 rounded shadow-2xl animate-in zoom-in-95 duration-200"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* header */}
-            <div className="flex items-start justify-between gap-4 px-6 py-4 border-b border-slate-200">
-              <div className="flex items-start gap-3">
-                <div className="mt-0.5 w-8 h-8 rounded bg-gradient-to-br from-teal-500 to-emerald-600 text-white flex items-center justify-center shrink-0">
-                  <SparkIcon className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 id="ai-summary-title" className="text-sm font-bold tracking-wider text-slate-800 uppercase">
-                    Production Key Points
-                  </h3>
-                  <p className="text-[10px] font-mono text-slate-500 mt-0.5">Snapshot IoT · {ai.stamp}</p>
-                </div>
-              </div>
-              <button onClick={closeAi} aria-label="Close" className="text-slate-400 hover:text-slate-700 transition-colors p-1 -m-1">
-                <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                  <path d="M6 6l12 12M18 6L6 18" />
-                </svg>
-              </button>
-            </div>
-
-            {/* snapshot chips */}
-            <div className="px-6 pt-4 flex flex-wrap gap-2">
-              {ai.chips.map((c) => (
-                <span key={c.label} className="font-mono text-[10px] bg-slate-50 border border-slate-200 rounded px-2 py-1 text-slate-600">
-                  <span className="text-slate-400 uppercase tracking-wider">{c.label}</span> <strong className="text-slate-800">{c.value}</strong>
-                </span>
-              ))}
-            </div>
-
-            {/* body */}
-            <div className="px-6 py-4 overflow-y-auto flex-1 min-h-[180px]">
-              {ai.loading ? (
-                <div className="space-y-3" aria-live="polite">
-                  <p className="text-xs font-mono text-teal-700 font-bold uppercase tracking-wider flex items-center gap-2">
-                    <span className="w-3 h-3 rounded-full border-2 border-teal-500 border-t-transparent animate-spin" />
-                    Menganalisis telemetri {metrics.total} mesin…
-                  </p>
-                  {[92, 80, 86, 64, 74].map((w, i) => (
-                    <div key={i} className="h-3 rounded bg-slate-100 animate-pulse" style={{ width: `${w}%` }} />
+          <Card className="lg:col-span-4 xl:col-span-3" title="Machine Telemetry" right={selected ? <StatusBadge status={visualStatus(selected)} /> : null} bodyClassName="custom-scrollbar overflow-auto">
+            {selected ? (
+              <div>
+                <p className={`truncate text-[11px] font-extrabold ${t.strong}`} title={machineLabel(selected)}>
+                  {selected.id} · <span className={`font-semibold ${t.label}`}>{machineLabel(selected)}</span>
+                </p>
+                <dl className="mt-2 grid grid-cols-2 gap-1.5">
+                  {[
+                    ["Temperature", `${Math.round(selected.temp)} / ${selected.limit}°C`],
+                    ["Pressure", `${Math.round(selected.pressure)} bar`],
+                    ["Cycle Time", `${(3600 / selected.uph).toFixed(1)} s/pc`],
+                    ["Performance", selected.status === "running" ? `${(selected.perf * 100).toFixed(0)}%` : "-"],
+                    ["Power", `${selected.kw} kW rated`],
+                    ["Output", n0(selected.output)],
+                    ["NG", `${n0(selected.reject)} (${selected.output ? ((selected.reject / selected.output) * 100).toFixed(1) : "0.0"}%)`],
+                    ["Wear", `${selected.wear.toFixed(0)}%`],
+                  ].map(([k, v]) => (
+                    <div key={k} className={`rounded-lg border px-2 py-1 ${t.box}`}>
+                      <dt className={`text-[8px] font-extrabold uppercase tracking-wider ${t.muted}`}>{k}</dt>
+                      <dd className={`text-[11px] font-bold tabular-nums ${k === "Temperature" && isHot(selected) ? "text-rose-500" : t.strong}`}>{v}</dd>
+                    </div>
                   ))}
+                </dl>
+                <div className={`mt-2 h-1.5 overflow-hidden rounded-full ${t.track}`} role="progressbar" aria-label="Wear" aria-valuenow={Math.round(selected.wear)} aria-valuemin={0} aria-valuemax={100}>
+                  <div className={`h-full transition-all duration-700 ${selected.wear >= 80 ? "bg-amber-500" : "bg-blue-500"}`} style={{ width: `${selected.wear}%` }} />
                 </div>
-              ) : (
-                <>
-                  <AiRich text={ai.text} />
-                  {ai.source && (
-                    <p
-                      className={`mt-4 text-[10px] font-mono px-2 py-1.5 rounded border ${
-                        ai.source === "ai" ? "text-teal-700 bg-teal-50 border-teal-200" : "text-amber-700 bg-amber-50 border-amber-200"
-                      }`}
-                    >
-                      {ai.note}
-                    </p>
-                  )}
-                </>
-              )}
-            </div>
+              </div>
+            ) : (
+              <div className={`flex h-full flex-col items-center justify-center rounded-lg border border-dashed p-4 text-center ${t.box}`}>
+                <p className={`${LABEL} ${t.label}`}>No Machine Selected</p>
+                <p className={`mt-1 text-[10px] font-medium ${t.muted}`}>Klik salah satu mesin pada floor map untuk melihat telemetri sensor.</p>
+              </div>
+            )}
+          </Card>
+        </main>
 
-            {/* footer */}
-            <div className="flex items-center justify-between gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50">
-              <p className="text-[10px] font-mono text-slate-400 hidden sm:block">Data berasal dari simulasi telemetri · tekan Esc untuk menutup</p>
-              <div className="flex items-center gap-2 ml-auto">
-                <button
-                  onClick={copySummary}
-                  disabled={ai.loading || !ai.text}
-                  className="px-3 py-1.5 rounded border border-slate-300 bg-white text-[11px] font-bold font-mono uppercase tracking-wider text-slate-600 hover:bg-slate-100 disabled:opacity-40 transition-colors"
-                >
-                  {copied ? "Copied" : "Copy"}
+        {ai.open && (
+          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-sm" onClick={guide ? undefined : closeAi} role="presentation">
+            <div role="dialog" aria-modal="true" aria-labelledby="ai-summary-title" className={`flex max-h-[92vh] w-full max-w-2xl flex-col rounded-xl border shadow-2xl ${t.modal}`} onClick={(e) => e.stopPropagation()}>
+              <div className={`flex flex-none items-center justify-between gap-3 rounded-t-xl border-b px-4 py-2 ${t.modalHead}`}>
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${t.ctaIcon}`}>
+                    <SparkIcon className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 id="ai-summary-title" className={`text-sm font-black tracking-tight ${t.strong}`}>Production Key Points</h3>
+                    <p className={`text-[10px] font-medium tabular-nums ${t.label}`}>Snapshot IoT · {ai.stamp}</p>
+                  </div>
+                </div>
+                <button type="button" onClick={closeAi} aria-label="Close" title="Tutup (Esc)" className={`flex h-7 w-7 items-center justify-center rounded-md border ${t.btnGhost}`}>
+                  <LineIcon d={ICON.close} />
                 </button>
-                <button
-                  onClick={generateSummary}
-                  disabled={ai.loading}
-                  className="px-3 py-1.5 rounded border border-teal-300 bg-teal-50 text-[11px] font-bold font-mono uppercase tracking-wider text-teal-700 hover:bg-teal-100 disabled:opacity-40 transition-colors"
-                >
-                  Regenerate
-                </button>
-                <button
-                  onClick={closeAi}
-                  className="px-3 py-1.5 rounded bg-slate-800 text-[11px] font-bold font-mono uppercase tracking-wider text-white hover:bg-slate-700 transition-colors"
-                >
-                  Close
-                </button>
+              </div>
+
+              <div className="flex flex-none flex-wrap gap-1.5 px-4 pt-3">
+                {ai.chips.map((c) => (
+                  <span key={c.label} className={`rounded-lg border px-2 py-1 text-[10px] ${t.box}`}>
+                    <span className={`${LABEL} ${t.muted}`}>{c.label}</span> <strong className={`font-extrabold tabular-nums ${t.strong}`}>{c.value}</strong>
+                  </span>
+                ))}
+              </div>
+
+              {guide === 2 && (
+                <GuideBubble
+                  step={2}
+                  arrow="down"
+                  onSkip={finishGuide}
+                  onNext={() => setGuide(3)}
+                  nextLabel={ai.loading ? "Menunggu..." : "Lanjut"}
+                  nextDisabled={ai.loading}
+                  className="mx-4 mt-3 flex-none"
+                />
+              )}
+
+              <div className="relative m-3 flex min-h-0 flex-1 flex-col">
+                {guide === 2 && <GuideRing />}
+                <div className="custom-scrollbar min-h-[120px] flex-1 overflow-y-auto p-1">
+                  {ai.loading ? (
+                    <div className="space-y-2" aria-live="polite">
+                      <p className={`flex items-center gap-2 ${LABEL} ${t.link}`}>
+                        <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-blue-500 border-t-transparent" />
+                        Menganalisis telemetri {metrics.total} mesin…
+                      </p>
+                      {[92, 80, 86, 64, 74].map((w, i) => (
+                        <div key={i} className={`h-3 animate-pulse rounded ${t.track}`} style={{ width: `${w}%` }} />
+                      ))}
+                    </div>
+                  ) : (
+                    <>
+                      <AiRich text={ai.text} />
+                      {ai.source && <p className={`mt-2 rounded-md border px-2.5 py-1.5 text-[10px] font-bold ${ai.source === "ai" ? t.tone.good : t.tone.warn}`}>{ai.note}</p>}
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className={`relative flex flex-none items-center justify-between gap-2 rounded-b-xl border-t px-4 py-2.5 ${t.modalHead}`}>
+                <p className={`hidden text-[10px] font-medium sm:block ${t.muted}`}>Data berasal dari simulasi telemetri · tekan Esc untuk menutup</p>
+                <div className="ml-auto flex items-center gap-2">
+                  <button type="button" onClick={copySummary} disabled={ai.loading || !ai.text} className={`${BTN} ${t.btnGhost}`}>
+                    {copied ? "Copied" : "Copy"}
+                  </button>
+                  <button type="button" onClick={generateSummary} disabled={ai.loading} className={`${BTN} ${t.btnGhost}`}>
+                    Regenerate
+                  </button>
+                  <div className="relative">
+                    <button type="button" onClick={closeAi} className={`${BTN} ${t.btnDark}`}>
+                      Close
+                    </button>
+                    {guide === 3 && <GuideRing />}
+                  </div>
+                </div>
+                {guide === 3 && <GuideBubble step={3} arrow="down" onSkip={finishGuide} onBack={() => setGuide(2)} className="absolute bottom-full right-3 mb-2 w-72" />}
               </div>
             </div>
           </div>
-        </div>
-      )}
-    </div>
+        )}
+      </div>
+    </ThemeContext.Provider>
   );
-}                 
+}
