@@ -847,7 +847,7 @@ export default function MasterMaterialPage() {
    * RENDER
    * ========================================================================= */
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 font-sans antialiased selection:bg-teal-500/30 p-3 md:p-6 flex flex-col gap-4 md:gap-6 animate-in fade-in duration-500">
+    <div className="min-h-screen bg-slate-50 dark:bg-transparent text-slate-900 dark:text-slate-100 font-sans antialiased selection:bg-teal-500/30 p-3 md:p-6 flex flex-col gap-4 md:gap-6 animate-in fade-in duration-500 overflow-x-clip">
       {/* HEADER */}
       <header className="bg-white border border-slate-200 rounded shadow-sm px-4 md:px-6 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-center gap-3">

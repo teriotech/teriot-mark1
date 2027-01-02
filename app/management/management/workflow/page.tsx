@@ -2063,7 +2063,26 @@ const CSS = `
 
 /* BPMN-inspired canvas and read-only simulation */
 .wf-app{--surface-soft:#f1f5f9;--node-border:#64748b;--active:#2563eb;--visited:#0f766e;--canvas:#fff;--error:#b91c1c}
-.wf-app[data-theme=dark]{color-scheme:dark;--bg:#101827;--panel:#172233;--line:#35445a;--text:#e7edf6;--muted:#aebdd0;--surface-soft:#233149;--node-border:#a4b4c8;--active:#82b5ff;--visited:#5eead4;--canvas:#0d1523;--error:#fca5a5;--pri:#2458b8;--pri-h:#1d4d9f}
+html.dark .wf-app,.wf-app[data-theme=dark]{color-scheme:dark;--bg:#091711;--panel:#0d1d16;--line:#1e3a2d;--text:#e7f3ec;--muted:#9eb3a8;--surface-soft:#12281e;--node-border:#7fa392;--active:#34d399;--visited:#5eead4;--canvas:#07120d;--error:#fca5a5;--pri:#059669;--pri-h:#047857}
+html.dark .wf-app .wf-btn:not(.primary),html.dark .wf-app .wf-name input,html.dark .wf-app .wf-field input,html.dark .wf-app .wf-field select,html.dark .wf-app .wf-field textarea,html.dark .wf-app .wf-search,html.dark .wf-app .wf-pdf-actions select,html.dark .wf-app .wf-mobile-nav,html.dark .wf-app .wf-custom-form,html.dark .wf-app .wf-starter-preview,html.dark .wf-app .wf-meta{background:var(--surface-soft);color:var(--text);border-color:var(--line)}
+html.dark .wf-app .wf-area-label{background:color-mix(in srgb,var(--area-color) 22%,var(--panel));color:var(--text);border-color:var(--area-color)}
+html.dark .wf-app .wf-area-description{background:color-mix(in srgb,var(--panel) 88%,transparent);color:var(--muted)}
+html.dark .wf-app .react-flow{background:var(--canvas)}
+html.dark .wf-app .react-flow__controls-button{background:var(--panel);border-color:var(--line);color:var(--text);fill:var(--text)}
+html.dark .wf-app .react-flow__controls-button:hover{background:var(--surface-soft)}
+html.dark .wf-app .react-flow__controls-button svg{fill:var(--text)}
+html.dark .wf-app .react-flow__minimap{background:var(--panel);border-color:var(--line)}
+html.dark .wf-app .wf-decision-box{background:rgba(245,158,11,0.1);border-color:rgba(245,158,11,0.4)}
+html.dark .wf-app .wf-branch-row select{background:var(--surface-soft);color:var(--text);border-color:var(--line)}
+html.dark .wf-app kbd{background:var(--surface-soft);border-color:var(--line);color:var(--text)}
+html.dark .wf-app .wf-item:hover{background:var(--surface-soft)}
+html.dark .wf-app .wf-item.active{background:rgba(52,211,153,0.14);border-color:rgba(52,211,153,0.35)}
+html.dark .wf-app .wf-count{background:rgba(52,211,153,0.16);color:#6ee7b7}
+html.dark .wf-app .wf-badge.ok{background:rgba(16,185,129,0.18);color:#6ee7b7}
+html.dark .wf-app .wf-badge.warn{background:rgba(245,158,11,0.18);color:#fcd34d}
+html.dark .wf-app .wf-decision-state.good{background:rgba(16,185,129,0.18);color:#6ee7b7}
+html.dark .wf-app .wf-decision-state.bad{background:rgba(244,63,94,0.18);color:#fda4af}
+@media (max-width:768px){.wf-app{height:calc(100dvh - 4rem)}}
 .wf-mode-switch{display:inline-flex;gap:3px;padding:3px;border:1px solid var(--line);border-radius:9px;background:var(--surface-soft)}
 .wf-mode-switch .wf-btn{border-color:transparent;background:transparent}
 .wf-app .wf-btn[aria-pressed=true]{background:var(--panel);border-color:var(--active);color:var(--active);font-weight:650}

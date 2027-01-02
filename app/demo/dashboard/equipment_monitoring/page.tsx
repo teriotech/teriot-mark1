@@ -74,7 +74,7 @@ const UI_CSS = `
 .ui-root[data-theme="dark"] .ui-cta{background-image:linear-gradient(90deg,#0891b2,#7c3aed);box-shadow:0 0 20px -2px rgba(34,211,238,.55)}
 .ui-root[data-theme="dark"] .ui-glow{text-shadow:0 0 14px rgba(34,211,238,.45)}
 .custom-scrollbar{scrollbar-width:thin;scrollbar-color:var(--sb) transparent}
-.custom-scrollbar::-webkit-scrollbar{width:8px;height:8px}
+.custom-scrollbar::-webkit-scrollbar{width:6px;height:6px}
 .custom-scrollbar::-webkit-scrollbar-thumb{background:var(--sb);border-radius:9999px}
 .custom-scrollbar::-webkit-scrollbar-track{background:transparent}
 @keyframes ui-slide{0%{transform:translateX(-100%)}100%{transform:translateX(400%)}}
@@ -142,7 +142,8 @@ const FOCUS = "focus:outline-none focus-visible:ring-2 focus-visible:ring-[color
 
 const T = {
   card: "rounded-xl border border-[color:var(--bd)] bg-[color:var(--surface)] ui-card",
-  cardHead: "flex items-center justify-between gap-2 border-b border-[color:var(--bd)] bg-[color:var(--surface-2)] px-3 py-2",
+  cardHead: "flex flex-col gap-2 border-b border-[color:var(--bd)] bg-[color:var(--surface-2)] px-3 py-2 sm:flex-row sm:items-center sm:justify-between",
+  cardHeadRow: "flex items-center justify-between gap-2 border-b border-[color:var(--bd)] bg-[color:var(--surface-2)] px-3 py-2",
   cardTitle: "text-xs font-extrabold text-[color:var(--tx)]",
   tile: "rounded-lg border border-[color:var(--bd)] bg-[color:var(--surface)] px-2.5 py-1.5 ui-card",
   inner: "rounded-lg border border-[color:var(--bd)] bg-[color:var(--surface-2)] p-2.5",
@@ -159,23 +160,23 @@ const T = {
   empty: "px-4 py-10 text-center text-xs font-medium text-[color:var(--tx-4)]",
 };
 
-const btnBase = `inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border px-3 text-[11px] font-bold transition disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS}`;
+const btnBase = `inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 sm:px-3 text-[11px] font-bold transition disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS}`;
 const btnGhost = `${btnBase} border-[color:var(--bd-2)] bg-[color:var(--surface)] text-[color:var(--tx-2)] hover:bg-[color:var(--surface-3)]`;
 const btnStrong = `${btnBase} border-[color:var(--strong)] bg-[color:var(--strong)] text-white shadow-sm hover:brightness-110`;
 const btnSoft = `${btnBase} border-[color:var(--pri-bd)] bg-[color:var(--pri-soft)] text-[color:var(--pri-tx)] hover:brightness-95`;
 const btnDanger = `${btnBase} border-[color:var(--ng-bd)] bg-[color:var(--ng-bg)] text-[color:var(--ng-tx)] hover:brightness-95`;
-const btnPrimarySm = `inline-flex h-7 items-center justify-center rounded-md bg-[color:var(--pri)] px-3 text-[11px] font-bold text-[color:var(--pri-on)] transition hover:bg-[color:var(--pri-h)] disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS}`;
-const btnMicro = `rounded border border-[color:var(--bd-2)] bg-[color:var(--surface)] px-1.5 py-0.5 text-[10px] font-bold text-[color:var(--tx-2)] transition hover:bg-[color:var(--surface-3)] disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS}`;
-const segWrap = "inline-flex items-center rounded-lg bg-[color:var(--surface-3)] p-0.5";
+const btnPrimarySm = `inline-flex h-7 shrink-0 items-center justify-center whitespace-nowrap rounded-md bg-[color:var(--pri)] px-3 text-[11px] font-bold text-[color:var(--pri-on)] transition hover:bg-[color:var(--pri-h)] disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS}`;
+const btnMicro = `shrink-0 whitespace-nowrap rounded border border-[color:var(--bd-2)] bg-[color:var(--surface)] px-2 py-1 text-[10px] font-bold text-[color:var(--tx-2)] transition hover:bg-[color:var(--surface-3)] disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS}`;
+const segWrap = "inline-flex max-w-full items-center overflow-x-auto rounded-lg bg-[color:var(--surface-3)] p-0.5 custom-scrollbar";
 const segBtn = (on: boolean) =>
   cx(
-    "inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-[11px] font-bold transition",
+    "inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2.5 sm:px-3 text-[11px] font-bold transition",
     FOCUS,
     on ? "bg-[color:var(--surface-solid)] text-[color:var(--tx)] shadow-sm ring-1 ring-[color:var(--bd-2)]" : "text-[color:var(--tx-3)] hover:text-[color:var(--tx)]"
   );
 const tabBtn = (on: boolean) =>
   cx(
-    "inline-flex h-8 flex-none items-center gap-1.5 rounded-lg border px-3 text-[11px] font-bold transition",
+    "inline-flex h-8 flex-none items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 sm:px-3 text-[11px] font-bold transition",
     FOCUS,
     on
       ? "border-[color:var(--pri)] bg-[color:var(--pri)] text-[color:var(--pri-on)] shadow-sm"
@@ -185,18 +186,29 @@ const tabBtn = (on: boolean) =>
 function useTheme() {
   const [theme, setTheme] = useState<Theme>("light");
   useEffect(() => {
-    const saved = readStore(THEME_KEY);
+    const saved = readStore("theme") ?? readStore(THEME_KEY);
     if (saved === "dark" || saved === "light") setTheme(saved);
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === THEME_KEY && (e.newValue === "dark" || e.newValue === "light")) setTheme(e.newValue);
+    else setTheme(document.documentElement.classList.contains("dark") ? "dark" : "light");
+    const onThemeEvent = (e: Event) => {
+      const next = (e as CustomEvent<{ theme?: Theme }>).detail?.theme;
+      if (next === "dark" || next === "light") setTheme(next);
     };
+    const onStorage = (e: StorageEvent) => {
+      if ((e.key === "theme" || e.key === THEME_KEY) && (e.newValue === "dark" || e.newValue === "light")) setTheme(e.newValue);
+    };
+    window.addEventListener("themechange", onThemeEvent);
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("themechange", onThemeEvent);
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
   const toggle = useCallback(() => {
     setTheme((prev) => {
       const next: Theme = prev === "light" ? "dark" : "light";
       writeStore(THEME_KEY, next);
+      writeStore("theme", next);
+      window.dispatchEvent(new CustomEvent("themechange", { detail: { theme: next } }));
       return next;
     });
   }, []);
@@ -316,7 +328,7 @@ function useAiSummary(cfg: AiConfig, build: (stamp: string) => AiPayload, hooks:
       const data = (await res.json().catch(() => ({}))) as { reply?: string; error?: string };
       if (reqId !== reqRef.current) return;
       if (!res.ok || data.error || !data.reply) throw new Error(data.error || `HTTP ${res.status}`);
-      setState((p) => ({ ...p, loading: false, text: data.reply as string, source: "ai", note: `Generated by  Terra AI (By Teriot Technology)` }));
+      setState((p) => ({ ...p, loading: false, text: data.reply as string, source: "ai", note: "Generated by Terra AI (By Teriot Technology)" }));
     } catch (err) {
       if (reqId !== reqRef.current) return;
       const why = err instanceof Error ? err.message : "unknown error";
@@ -392,7 +404,7 @@ function ThemeToggle({ theme, onToggle }: { theme: Theme; onToggle: () => void }
           className={segBtn(theme === t)}
         >
           {t === "light" ? <SunIcon /> : <MoonIcon />}
-          {t === "light" ? "Light" : "Dark"}
+          <span className="hidden xs:inline sm:inline">{t === "light" ? "Light" : "Dark"}</span>
         </button>
       ))}
     </div>
@@ -401,21 +413,21 @@ function ThemeToggle({ theme, onToggle }: { theme: Theme; onToggle: () => void }
 
 function HeaderActions({ theme, onTheme, onGuide, onAi }: { theme: Theme; onTheme: () => void; onGuide: () => void; onAi: () => void }) {
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
       <ThemeToggle theme={theme} onToggle={onTheme} />
       <button type="button" onClick={onGuide} className={btnGhost} title="Tampilkan panduan langkah demi langkah">
         <HelpIcon />
-        Guide
+        <span>Guide</span>
       </button>
       <button
         type="button"
         data-guide="ai-open"
         onClick={onAi}
         title="Buat ringkasan AI dari data dashboard"
-        className={`ui-cta inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold text-white shadow-md transition hover:brightness-110 ${FOCUS}`}
+        className={`ui-cta inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-[11px] font-bold text-white shadow-md transition hover:brightness-110 sm:px-4 sm:text-xs ${FOCUS}`}
       >
         <SparkIcon className="h-3.5 w-3.5" />
-        AI Summary
+        <span>AI Summary</span>
       </button>
     </div>
   );
@@ -425,13 +437,13 @@ function Tile({ label, value, tn, hint, delta }: { label: string; value: string;
   return (
     <div className={T.tile}>
       <div className="flex items-center justify-between gap-2">
-        <div className={cx("flex items-center gap-1.5", T.label)}>
-          <span className={cx("h-2 w-2 rounded-full", DOT[tn])} />
-          {label}
+        <div className={cx("flex min-w-0 items-center gap-1.5", T.label)}>
+          <span className={cx("h-2 w-2 shrink-0 rounded-full", DOT[tn])} />
+          <span className="truncate">{label}</span>
         </div>
         {delta && <span className={cx(T.pill, BADGE[delta.tn])}>{delta.text}</span>}
       </div>
-      <div className={cx("mt-0.5 text-lg font-black leading-tight tabular-nums", TXT[tn])}>{value}</div>
+      <div className={cx("mt-0.5 text-base font-black leading-tight tabular-nums sm:text-lg", TXT[tn])}>{value}</div>
       {hint && (
         <div className={cx("truncate", T.meta)} title={hint}>
           {hint}
@@ -444,17 +456,17 @@ function Tile({ label, value, tn, hint, delta }: { label: string; value: string;
 function StatCard({ title, tn, rows }: { title: string; tn: Tn; rows: [string, string, Tn][] }) {
   return (
     <section className={T.card}>
-      <div className={T.cardHead}>
-        <h3 className={T.label}>{title}</h3>
-        <span className={cx("h-2 w-2 rounded-full", DOT[tn])} />
+      <div className={T.cardHeadRow}>
+        <h3 className={cx("truncate", T.label)}>{title}</h3>
+        <span className={cx("h-2 w-2 shrink-0 rounded-full", DOT[tn])} />
       </div>
-      <dl className="space-y-1 p-3">
+      <dl className="space-y-1 p-2.5 sm:p-3">
         {rows.map(([label, value, rowTn]) => (
           <div key={label} className="flex items-baseline justify-between gap-2 text-[10px]">
             <dt className="min-w-0 truncate font-semibold text-[color:var(--tx-3)]" title={label}>
               {label}
             </dt>
-            <dd className={cx("font-extrabold tabular-nums", TXT[rowTn])}>{value}</dd>
+            <dd className={cx("shrink-0 font-extrabold tabular-nums", TXT[rowTn])}>{value}</dd>
           </div>
         ))}
       </dl>
@@ -593,7 +605,7 @@ function themeOf(title: string | null): ThemeKey {
 }
 
 function SectIcon({ k }: { k: ThemeKey }) {
-  const common = { viewBox: "0 0 24 24", className: "h-3.5 w-3.5", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+  const common = { viewBox: "0 0 24 24", className: "h-3.5 w-3.5 shrink-0", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
   if (k === "summary")
     return (
       <svg {...common} aria-hidden="true">
@@ -646,7 +658,7 @@ function AiRich({ text }: { text: string }) {
                   return (
                     <div key={bi} className="flex items-start gap-2.5">
                       <span className={cx("mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-black text-white", DOT[tn])}>{b.n}</span>
-                      <span className="flex-1">
+                      <span className="min-w-0 flex-1 break-words">
                         <RichInline text={b.text} />
                       </span>
                     </div>
@@ -654,9 +666,9 @@ function AiRich({ text }: { text: string }) {
                 }
                 if (b.kind === "sub") {
                   return (
-                    <div key={bi} className="ml-5 flex gap-2 text-[10px]">
+                    <div key={bi} className="ml-4 flex gap-2 text-[10px] sm:ml-5">
                       <span className="shrink-0 text-[color:var(--tx-4)]">–</span>
-                      <span>
+                      <span className="min-w-0 flex-1 break-words">
                         <RichInline text={b.text} />
                       </span>
                     </div>
@@ -668,7 +680,7 @@ function AiRich({ text }: { text: string }) {
                     return (
                       <div key={bi} className="flex flex-col sm:flex-row sm:gap-3">
                         <span className={cx("shrink-0 pt-0.5 sm:w-32", T.labelBase, TXT[tn])}>{lab[1]}</span>
-                        <span className="flex-1">
+                        <span className="min-w-0 flex-1 break-words">
                           <RichInline text={lab[2]} />
                         </span>
                       </div>
@@ -677,14 +689,14 @@ function AiRich({ text }: { text: string }) {
                   return (
                     <div key={bi} className="flex gap-2">
                       <span className={cx("mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full", DOT[tn])} />
-                      <span className="flex-1">
+                      <span className="min-w-0 flex-1 break-words">
                         <RichInline text={b.text} />
                       </span>
                     </div>
                   );
                 }
                 return (
-                  <p key={bi}>
+                  <p key={bi} className="break-words">
                     <RichInline text={b.text} />
                   </p>
                 );
@@ -704,16 +716,16 @@ function LoadingSteps({ steps }: { steps: string[] }) {
     return () => clearInterval(t);
   }, [steps.length]);
   return (
-    <div className="space-y-4 rounded-xl border border-[color:var(--pri-bd)] bg-[color:var(--surface)] p-4" aria-live="polite">
+    <div className="space-y-4 rounded-xl border border-[color:var(--pri-bd)] bg-[color:var(--surface)] p-3 sm:p-4" aria-live="polite">
       <div className="space-y-2">
         {steps.map((s, idx) => (
           <div key={s} className={cx("flex items-center gap-2 text-[11px] transition-opacity", idx <= i ? "opacity-100" : "opacity-30")}>
             {idx < i ? (
-              <span className={cx("flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-black text-white", DOT.ok)}>✓</span>
+              <span className={cx("flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-black text-white", DOT.ok)}>✓</span>
             ) : idx === i ? (
-              <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[color:var(--pri)] border-t-transparent" />
+              <span className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-[color:var(--pri)] border-t-transparent" />
             ) : (
-              <span className="h-3.5 w-3.5 rounded-full border border-[color:var(--bd-2)]" />
+              <span className="h-3.5 w-3.5 shrink-0 rounded-full border border-[color:var(--bd-2)]" />
             )}
             <span className={idx === i ? "font-bold text-[color:var(--pri-tx)]" : "text-[color:var(--tx-3)]"}>{s}</span>
           </div>
@@ -762,7 +774,7 @@ function AiModal({
 
   return (
     <div
-      className={cx("fixed inset-0 z-[70] flex justify-center bg-[color:var(--overlay)] p-4 backdrop-blur-sm", guideOn ? "items-start" : "items-center")}
+      className={cx("fixed inset-0 z-[70] flex justify-center bg-[color:var(--overlay)] p-2 backdrop-blur-sm sm:p-4", guideOn ? "items-start pt-2 sm:pt-4" : "items-center")}
       onClick={onClose}
       role="presentation"
     >
@@ -773,23 +785,23 @@ function AiModal({
         onClick={(e) => e.stopPropagation()}
         className={cx(
           "ui-pop flex w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-[color:var(--bd-2)] bg-[color:var(--canvas)]",
-          guideOn ? "max-h-[calc(100vh-13rem)]" : "max-h-[calc(100vh-2rem)]"
+          guideOn ? "max-h-[calc(100dvh-13.5rem)] sm:max-h-[calc(100dvh-13rem)]" : "max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)]"
         )}
       >
-        <div className="flex items-center gap-3 border-b border-[color:var(--bd)] bg-[color:var(--surface-2)] px-4 py-2.5">
-          <div className="ui-cta flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white shadow-md">
+        <div className="flex items-center gap-2 border-b border-[color:var(--bd)] bg-[color:var(--surface-2)] px-3 py-2 sm:gap-3 sm:px-4 sm:py-2.5">
+          <div className="ui-cta flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white shadow-md sm:h-9 sm:w-9">
             <SparkIcon className="h-4 w-4" />
           </div>
           <div className="min-w-0 flex-1">
-            <h3 id="ai-title" className="ui-glow truncate text-sm font-black tracking-tight text-[color:var(--tx)]">
+            <h3 id="ai-title" className="ui-glow truncate text-xs font-black tracking-tight text-[color:var(--tx)] sm:text-sm">
               {title}
             </h3>
             <p className={cx("truncate", T.meta)}>
               {subtitle} · {ai.stamp}
             </p>
           </div>
-          <span className={cx("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-extrabold", BADGE[ltn])}>
-            <span className={cx("h-2 w-2 animate-pulse rounded-full", DOT[ltn])} />
+          <span className={cx("inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[9px] font-extrabold sm:gap-1.5 sm:px-2.5 sm:py-1 sm:text-[10px]", BADGE[ltn])}>
+            <span className={cx("h-1.5 w-1.5 animate-pulse rounded-full sm:h-2 sm:w-2", DOT[ltn])} />
             {ai.level}
           </span>
           <button
@@ -797,22 +809,22 @@ function AiModal({
             onClick={onClose}
             aria-label="Close"
             title="Tutup (Esc)"
-            className={`flex h-7 w-7 items-center justify-center rounded-md border border-[color:var(--bd)] bg-[color:var(--surface)] text-[color:var(--tx-3)] hover:bg-[color:var(--surface-3)] ${FOCUS}`}
+            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[color:var(--bd)] bg-[color:var(--surface)] text-[color:var(--tx-3)] hover:bg-[color:var(--surface-3)] ${FOCUS}`}
           >
             <CloseIcon />
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 border-b border-[color:var(--bd)] bg-[color:var(--surface)] px-4 py-2.5 sm:grid-cols-5">
+        <div className="flex gap-2 overflow-x-auto border-b border-[color:var(--bd)] bg-[color:var(--surface)] px-3 py-2 sm:grid sm:grid-cols-5 sm:overflow-visible sm:px-4 sm:py-2.5 custom-scrollbar">
           {ai.chips.map((c) => (
-            <div key={c.label} className="rounded-lg border border-[color:var(--bd)] bg-[color:var(--surface-2)] px-2.5 py-1.5">
-              <p className={T.micro}>{c.label}</p>
-              <p className={cx("text-sm font-black tabular-nums", TXT[TONE_TN[c.tone]])}>{c.value}</p>
+            <div key={c.label} className="min-w-[100px] shrink-0 rounded-lg border border-[color:var(--bd)] bg-[color:var(--surface-2)] px-2.5 py-1.5 sm:min-w-0">
+              <p className={cx("truncate", T.micro)}>{c.label}</p>
+              <p className={cx("text-xs font-black tabular-nums sm:text-sm", TXT[TONE_TN[c.tone]])}>{c.value}</p>
             </div>
           ))}
         </div>
 
-        <div data-guide="ai-body" className="custom-scrollbar min-h-[180px] flex-1 overflow-y-auto px-4 py-3">
+        <div data-guide="ai-body" className="custom-scrollbar min-h-[120px] flex-1 overflow-y-auto px-3 py-2.5 sm:min-h-[180px] sm:px-4 sm:py-3">
           {ai.loading ? (
             <LoadingSteps steps={loadSteps} />
           ) : (
@@ -827,9 +839,9 @@ function AiModal({
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-2 border-t border-[color:var(--bd)] bg-[color:var(--surface-2)] px-4 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[color:var(--bd)] bg-[color:var(--surface-2)] px-3 py-2 sm:px-4 sm:py-2.5">
           <p className={cx("hidden sm:block", T.hint)}>Ringkasan dibuat dari data dashboard saat ini · tekan Esc untuk menutup</p>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex flex-wrap items-center gap-1.5 sm:gap-2">
             <button type="button" onClick={onCopy} disabled={ai.loading || !ai.text} className={btnGhost}>
               {copied ? "Copied" : "Copy"}
             </button>
@@ -848,14 +860,29 @@ function AiModal({
 
 function GuideLayer({ step, loading, onBack, onNext, onSkip }: { step: number; loading: boolean; onBack: () => void; onNext: () => void; onSkip: () => void }) {
   const cfg = GUIDE_STEPS[step];
+  const cardRef = useRef<HTMLDivElement | null>(null);
   const [rect, setRect] = useState<Rect | null>(null);
+  const [cardSize, setCardSize] = useState({ w: 288, h: 176 });
   const [vp, setVp] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }));
+
+  useEffect(() => {
+    const el = document.querySelector<HTMLElement>(`[data-guide="${cfg.target}"]`);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+    }
+  }, [cfg.target]);
 
   useEffect(() => {
     const measure = () => {
       const w = window.innerWidth;
       const h = window.innerHeight;
       setVp((p) => (p.w === w && p.h === h ? p : { w, h }));
+
+      if (cardRef.current) {
+        const cr = cardRef.current.getBoundingClientRect();
+        setCardSize((p) => (Math.abs(p.w - cr.width) < 1 && Math.abs(p.h - cr.height) < 1 ? p : { w: cr.width, h: cr.height }));
+      }
+
       const el = document.querySelector<HTMLElement>(`[data-guide="${cfg.target}"]`);
       if (!el) {
         setRect(null);
@@ -865,7 +892,7 @@ function GuideLayer({ step, loading, onBack, onNext, onSkip }: { step: number; l
       setRect((p) => (p && p.top === r.top && p.left === r.left && p.width === r.width && p.height === r.height ? p : { top: r.top, left: r.left, width: r.width, height: r.height }));
     };
     measure();
-    const timer = window.setInterval(measure, 200);
+    const timer = window.setInterval(measure, 180);
     window.addEventListener("resize", measure);
     window.addEventListener("scroll", measure, true);
     return () => {
@@ -875,46 +902,75 @@ function GuideLayer({ step, loading, onBack, onNext, onSkip }: { step: number; l
     };
   }, [cfg.target]);
 
-  const BW = 288;
-  const BH = 176;
-  const GAP = 16;
   const PAD = 12;
-  let top = vp.h - BH - PAD;
-  let left = (vp.w - BW) / 2;
-  let arrowX = BW / 2;
+  const GAP = 16;
+  const maxW = Math.min(320, Math.max(240, vp.w - PAD * 2));
+  const bw = Math.min(cardSize.w || maxW, maxW);
+  const bh = cardSize.h || 176;
+
+  let top = Math.max(PAD, vp.h - bh - PAD);
+  let left = Math.max(PAD, (vp.w - bw) / 2);
+  let arrowX = bw / 2;
   let dir: "up" | "down" | "none" = "none";
+
   if (rect) {
-    const below = rect.top + rect.height + GAP;
-    const above = rect.top - GAP - BH;
-    if (below + BH <= vp.h - PAD) {
+    const visibleTop = Math.max(0, rect.top);
+    const visibleBottom = Math.min(vp.h, rect.top + rect.height);
+    const below = visibleBottom + GAP;
+    const above = visibleTop - GAP - bh;
+
+    if (below + bh <= vp.h - PAD) {
       top = below;
       dir = "up";
     } else if (above >= PAD) {
       top = above;
       dir = "down";
+    } else {
+      top = Math.max(PAD, vp.h - bh - PAD);
+      dir = "none";
     }
-    left = limit(rect.left + rect.width / 2 - BW / 2, PAD, Math.max(PAD, vp.w - BW - PAD));
-    arrowX = limit(rect.left + rect.width / 2 - left, 18, BW - 18);
+
+    const targetCenterX = rect.left + rect.width / 2;
+    left = limit(targetCenterX - bw / 2, PAD, Math.max(PAD, vp.w - bw - PAD));
+    arrowX = limit(targetCenterX - left, 18, bw - 18);
   }
 
   const last = step === GUIDE_STEPS.length - 1;
   const nextDisabled = step === 1 && loading;
   const nextLabel = last ? "Selesai" : step === 1 && loading ? "Memuat…" : "Lanjut";
-  const box = rect ? { top: rect.top - 5, left: rect.left - 5, width: rect.width + 10, height: rect.height + 10, borderRadius: 12 } : null;
+
+  const clampedBox = rect
+    ? {
+        top: Math.max(4, rect.top - 4),
+        left: Math.max(4, rect.left - 4),
+        width: Math.min(vp.w - 8, Math.max(12, rect.width + 8)),
+        height: Math.min(vp.h - 8, Math.max(12, rect.height + 8)),
+        borderRadius: 12,
+      }
+    : null;
 
   return (
     <>
-      <div className="pointer-events-none fixed z-[88]" style={box ? { ...box, boxShadow: "0 0 0 9999px rgba(2,6,23,0.62)" } : { inset: 0, background: "rgba(2,6,23,0.62)" }} />
-      {box && <div className="pointer-events-none fixed z-[89] animate-pulse border-2 border-[color:var(--pri)]" style={{ ...box, boxShadow: "0 0 0 4px var(--pri-soft)" }} />}
       <div
+        className="pointer-events-none fixed z-[88]"
+        style={clampedBox ? { ...clampedBox, boxShadow: "0 0 0 9999px rgba(2,6,23,0.62)" } : { inset: 0, background: "rgba(2,6,23,0.62)" }}
+      />
+      {clampedBox && (
+        <div
+          className="pointer-events-none fixed z-[89] animate-pulse border-2 border-[color:var(--pri)]"
+          style={{ ...clampedBox, boxShadow: "0 0 0 4px var(--pri-soft)" }}
+        />
+      )}
+      <div
+        ref={cardRef}
         role="dialog"
         aria-live="polite"
         aria-label={`Panduan langkah ${step + 1}`}
-        className="ui-pop fixed z-[90] w-72 rounded-xl border border-[color:var(--pri-bd)] bg-[color:var(--surface-solid)] p-3 ring-1 ring-[color:var(--pri-soft)]"
+        className="ui-pop fixed z-[90] w-[calc(100vw-24px)] max-w-[320px] rounded-xl border border-[color:var(--pri-bd)] bg-[color:var(--surface-solid)] p-3 ring-1 ring-[color:var(--pri-soft)]"
         style={{ top, left }}
       >
         {dir !== "none" && (
-          <span className="pointer-events-none absolute" style={{ left: arrowX - 6, top: dir === "up" ? -19 : undefined, bottom: dir === "down" ? -19 : undefined }}>
+          <span className="pointer-events-none absolute" style={{ left: arrowX - 6, top: dir === "up" ? -16 : undefined, bottom: dir === "down" ? -16 : undefined }}>
             <span className="block animate-bounce text-[13px] leading-none text-[color:var(--pri)]">{dir === "up" ? "▲" : "▼"}</span>
           </span>
         )}
@@ -930,7 +986,7 @@ function GuideLayer({ step, loading, onBack, onNext, onSkip }: { step: number; l
         </div>
         <h4 className="mt-2 text-xs font-extrabold text-[color:var(--tx)]">{cfg.title}</h4>
         <p className="mt-1 text-[11px] leading-relaxed text-[color:var(--tx-2)]">{cfg.body}</p>
-        <div className="mt-3 flex items-center justify-between gap-2">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <button type="button" onClick={onSkip} className="text-[10px] font-bold text-[color:var(--tx-3)] hover:text-[color:var(--tx)] hover:underline">
             Lewati panduan
           </button>
@@ -1142,7 +1198,7 @@ function reason(m: Machine): string {
   if (m.vib >= VIB_ALARM) return `vibrasi ${m.vib.toFixed(1)} mm/s melewati batas alarm ${VIB_ALARM}`;
   if (m.temp >= tempAlarm(m)) return `suhu ${Math.round(m.temp)}°C melewati batas ${Math.round(tempAlarm(m))}°C`;
   if (m.vib >= VIB_WARN) return `vibrasi ${m.vib.toFixed(1)} mm/s di atas batas waspada ${VIB_WARN}`;
-  if (m.temp >= tempWarn(m)) return `suhu ${Math.round(m.temp)}°C di atas batas waspada ${Math.round(tempWarn(m))}°C`;
+  if (m.temp >= tempWarn(m)) return `suhu ${Math.round(m.temp)}°C di atas batas waspada ${tempWarn(m)}°C`;
   if (m.health < 50) return `health index turun ke ${Math.round(m.health)}%`;
   return "normal";
 }
@@ -1671,13 +1727,13 @@ export default function EquipmentMonitoring() {
   const levelTn = LEVEL_TN[mt.level];
 
   return (
-    <div data-theme={theme} className="ui-root flex h-screen w-full flex-col overflow-hidden bg-[color:var(--canvas)] font-sans text-sm text-[color:var(--tx)] antialiased">
+    <div data-theme={theme} className="ui-root flex h-[100dvh] w-full flex-col overflow-hidden bg-[color:var(--canvas)] font-sans text-sm text-[color:var(--tx)] antialiased">
       <style>{UI_CSS}</style>
 
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[color:var(--bd)] bg-[color:var(--surface)] px-4 py-2.5">
+      <header className="flex flex-col gap-2 border-b border-[color:var(--bd)] bg-[color:var(--surface)] px-3 py-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 sm:px-4 sm:py-2.5">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="ui-glow text-xl font-extrabold text-[color:var(--tx)]">Equipment Monitoring</h1>
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            <h1 className="ui-glow text-lg font-extrabold leading-tight text-[color:var(--tx)] sm:text-xl">Equipment Monitoring</h1>
             <span className={cx(T.pill, BADGE[live ? "ok" : "na"])}>
               <span className={cx("h-1.5 w-1.5 rounded-full", DOT[live ? "ok" : "na"], live && "animate-pulse")} />
               {live ? "IoT LIVE" : "PAUSED"}
@@ -1687,11 +1743,11 @@ export default function EquipmentMonitoring() {
               {mt.level}
             </span>
           </div>
-          <p className={cx("mt-0.5", T.meta)}>
+          <p className={cx("mt-0.5 truncate sm:whitespace-normal", T.meta)}>
             Pantau status peralatan dan mesin produksi · {mt.total} mesin · health rata-rata {Math.round(mt.avgHealth)}%
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <div className="mr-1 hidden text-right md:block">
             <p className="text-sm font-extrabold leading-none tabular-nums text-[color:var(--tx)]">{now ? now.toLocaleTimeString("en-GB") : "--:--:--"}</p>
             <p className={cx("mt-1 tabular-nums", T.hint)}>tick #{sim.tick}</p>
@@ -1707,7 +1763,7 @@ export default function EquipmentMonitoring() {
         </div>
       </header>
 
-      <main className="custom-scrollbar min-h-0 flex-1 space-y-3 overflow-auto p-4">
+      <main className="custom-scrollbar min-h-0 flex-1 space-y-2.5 overflow-auto p-2.5 sm:space-y-3 sm:p-4">
         <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
           <Tile label="Plant Status" value={mt.level} tn={levelTn} hint={`${mt.warning} warning · ${mt.critical + mt.broken} critical/down`} />
           <Tile label="Machines Active" value={`${mt.active}/${mt.total}`} tn={mt.broken > 0 ? "wn" : "ok"} hint={`${mt.idle} idle · ${mt.maint} maintenance`} />
@@ -1717,7 +1773,7 @@ export default function EquipmentMonitoring() {
           <Tile label="PM Abnormal" value={n0(mt.abnTotal)} tn={mt.abnTotal > 300 ? "ng" : "wn"} hint="Backlog PM overdue" />
         </div>
 
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 2xl:grid-cols-8">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3 lg:grid-cols-4 2xl:grid-cols-8">
           <StatCard
             title="My Job Today"
             tn={sim.customJobs > 0 ? "wn" : "ok"}
@@ -1812,7 +1868,7 @@ export default function EquipmentMonitoring() {
           {machines.length === 0 ? (
             <p className={T.empty}>Tidak ada mesin yang cocok dengan filter.</p>
           ) : (
-            <div className="grid grid-cols-1 gap-2 p-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6">
+            <div className="grid grid-cols-1 gap-2 p-2.5 sm:grid-cols-2 sm:p-3 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6">
               {machines.map((m) => (
                 <MachineTile key={m.code} m={m} />
               ))}
@@ -1820,9 +1876,9 @@ export default function EquipmentMonitoring() {
           )}
         </section>
 
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-2.5 sm:gap-3 lg:grid-cols-3">
           <section className={cx("flex min-h-0 flex-col overflow-hidden lg:col-span-2", T.card)}>
-            <div className="flex items-center gap-1.5 overflow-x-auto border-b border-[color:var(--bd)] bg-[color:var(--surface-2)] px-3 py-2" role="tablist">
+            <div className="custom-scrollbar flex items-center gap-1.5 overflow-x-auto border-b border-[color:var(--bd)] bg-[color:var(--surface-2)] px-3 py-2" role="tablist">
               <button type="button" role="tab" aria-selected={activeTab === "maintenance"} onClick={() => setActiveTab("maintenance")} className={tabBtn(activeTab === "maintenance")}>
                 Time Base Maintenance Log
               </button>
@@ -1833,7 +1889,7 @@ export default function EquipmentMonitoring() {
             <div className="custom-scrollbar max-h-[360px] flex-1 divide-y divide-[color:var(--dv)] overflow-y-auto">
               {activeTab === "maintenance"
                 ? sim.maintLogs.map((log) => (
-                    <div key={log.id} className="flex gap-3 px-3 py-2.5 transition-colors hover:bg-[color:var(--surface-2)]">
+                    <div key={log.id} className="flex gap-2.5 px-3 py-2.5 transition-colors hover:bg-[color:var(--surface-2)] sm:gap-3">
                       <div className={cx("flex h-8 w-8 flex-none items-center justify-center rounded-lg border text-[9px] font-extrabold", BADGE.ok)}>{log.machine.split("-")[0]}</div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
@@ -1842,7 +1898,7 @@ export default function EquipmentMonitoring() {
                           </p>
                           <span className={cx(T.pill, BADGE[log.status === "Selesai" ? "ok" : "wn"])}>{log.status}</span>
                         </div>
-                        <p className={cx("mt-0.5", T.body)}>{log.task}</p>
+                        <p className={cx("mt-0.5 break-words", T.body)}>{log.task}</p>
                         <p className={cx("mt-1 tabular-nums", T.meta)}>
                           {log.date} · {log.machine} · tag {log.tag}
                         </p>
@@ -1850,7 +1906,7 @@ export default function EquipmentMonitoring() {
                     </div>
                   ))
                 : sim.history.map((h) => (
-                    <div key={h.id} className="flex gap-3 px-3 py-2.5 transition-colors hover:bg-[color:var(--surface-2)]">
+                    <div key={h.id} className="flex gap-2.5 px-3 py-2.5 transition-colors hover:bg-[color:var(--surface-2)] sm:gap-3">
                       <div className={cx("flex h-8 w-8 flex-none items-center justify-center rounded-lg border text-[9px] font-extrabold", BADGE.in)}>{h.machine.split("-")[0]}</div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
@@ -1859,8 +1915,8 @@ export default function EquipmentMonitoring() {
                           </p>
                           <span className={cx(T.pill, "uppercase", BADGE.in)}>{h.action}</span>
                         </div>
-                        <p className={cx("mt-0.5", T.body)}>{h.desc}</p>
-                        <p className={cx("mt-0.5 italic", T.meta)}>{h.detail}</p>
+                        <p className={cx("mt-0.5 break-words", T.body)}>{h.desc}</p>
+                        <p className={cx("mt-0.5 break-words italic", T.meta)}>{h.detail}</p>
                         <p className={cx("mt-1 tabular-nums", T.meta)}>
                           {h.date} · {h.machine} · tag {h.tag}
                         </p>
@@ -1870,13 +1926,13 @@ export default function EquipmentMonitoring() {
             </div>
           </section>
 
-          <div className="space-y-3">
+          <div className="space-y-2.5 sm:space-y-3">
             <section className={T.card}>
-              <div className={T.cardHead}>
+              <div className={T.cardHeadRow}>
                 <h3 className={T.cardTitle}>Category Breakdown</h3>
                 <span className={T.hint}>selesai / rencana</span>
               </div>
-              <div className="space-y-2 p-3">
+              <div className="space-y-2 p-2.5 sm:p-3">
                 {CATEGORIES.map((c) => {
                   const p = sim.cats[c.key];
                   const pct = p.planned > 0 ? Math.min(100, (p.done / p.planned) * 100) : 0;
@@ -1901,7 +1957,7 @@ export default function EquipmentMonitoring() {
             </section>
 
             <section className={T.card}>
-              <div className={T.cardHead}>
+              <div className={T.cardHeadRow}>
                 <h3 className={cx("flex items-center gap-2", T.cardTitle)}>
                   <span className="relative flex h-2 w-2">
                     <span className={cx("absolute inline-flex h-full w-full animate-ping rounded-full opacity-70", DOT.ng)} />
@@ -1916,7 +1972,7 @@ export default function EquipmentMonitoring() {
                   <div key={a.id} className="flex items-start gap-2.5 px-3 py-2">
                     <span className={cx("mt-1 h-1.5 w-1.5 shrink-0 rounded-full", DOT[ALERT_TN[a.type]])} />
                     <div className="min-w-0">
-                      <p className="text-[11px] font-semibold leading-snug text-[color:var(--tx)]">{a.msg}</p>
+                      <p className="break-words text-[11px] font-semibold leading-snug text-[color:var(--tx)]">{a.msg}</p>
                       <p className={cx("mt-0.5 tabular-nums", T.meta)}>{a.time}</p>
                     </div>
                   </div>

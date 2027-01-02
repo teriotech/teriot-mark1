@@ -40,9 +40,9 @@ const getUsernameFromEmail = (email: string) => {
 };
 
 const inputClass =
-  "w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 transition-all";
+  "w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/70 pl-10 pr-4 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:bg-white dark:focus:bg-slate-900 focus:border-indigo-500 dark:focus:border-emerald-400 focus:ring-4 focus:ring-indigo-100 dark:focus:ring-emerald-400/20 transition-all";
 
-const labelClass = "text-xs font-bold uppercase tracking-wider text-slate-600";
+const labelClass = "text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300";
 
 const BrandMark = ({ className }: { className?: string }) => (
   <svg viewBox="0 0 24 24" fill="none" className={className} xmlns="http://www.w3.org/2000/svg">
@@ -132,42 +132,14 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 font-sans relative overflow-hidden">
-      <div className="pointer-events-none absolute -top-32 -left-32 h-96 w-96 rounded-full bg-indigo-200/40 blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-32 -right-32 h-96 w-96 rounded-full bg-violet-200/40 blur-3xl" />
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(#e2e8f0_1px,transparent_1px)] [background-size:22px_22px] opacity-60" />
+    <div className="min-h-[calc(100vh-4rem)] flex flex-col bg-transparent text-slate-900 dark:text-slate-100 font-sans relative overflow-x-clip">
+      <div className="pointer-events-none absolute -top-32 -left-32 h-96 w-96 rounded-full bg-emerald-200/30 dark:bg-emerald-500/10 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-32 -right-32 h-96 w-96 rounded-full bg-teal-200/30 dark:bg-teal-500/10 blur-3xl" />
 
-      <header className="relative z-10 w-full border-b border-slate-200 bg-white/85 backdrop-blur-md sticky top-0">
-        <div className="max-w-7xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-3 select-none">
-            <div className="h-9 w-9 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center shadow-sm">
-              <BrandMark className="w-6 h-6" />
-            </div>
-            <div className="flex flex-col leading-none">
-              <span className="text-base font-extrabold tracking-wider bg-gradient-to-r from-cyan-500 via-blue-600 to-indigo-600 bg-clip-text text-transparent">
-                TRANSINDO
-              </span>
-              <span className="mt-0.5 text-[10px] font-bold tracking-[0.22em] text-slate-500 uppercase">
-                AIOT STUDIO
-              </span>
-            </div>
-          </Link>
-
-          <nav className="flex items-center gap-2 text-sm font-semibold">
-            <Link
-              href="/"
-              className="px-3.5 py-2 rounded-xl text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 transition-colors"
-            >
-              Masuk
-            </Link>
-          </nav>
-        </div>
-      </header>
-
-      <main className="relative z-10 flex-1 w-full flex items-center justify-center py-10 px-4 sm:px-6">
+      <main className="relative z-10 flex-1 w-full flex items-center justify-center py-6 sm:py-10 px-4 sm:px-6">
         <div className="w-full max-w-md">
           {isSuccess ? (
-            <div className="rounded-3xl border border-slate-200 bg-white/95 backdrop-blur-sm p-8 shadow-xl shadow-slate-200/60 text-center flex flex-col items-center gap-5 animate-in fade-in zoom-in-95 duration-300">
+            <div className="rounded-3xl border border-slate-200 dark:border-emerald-400/20 bg-white/95 dark:bg-[#0d1d16]/95 backdrop-blur-sm p-6 sm:p-8 shadow-xl shadow-slate-200/60 dark:shadow-black/40 text-center flex flex-col items-center gap-5 animate-in fade-in zoom-in-95 duration-300">
               <div className="flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50 border border-emerald-200">
                 <CheckCircle2 className="h-8 w-8 text-emerald-600" />
               </div>
@@ -206,7 +178,7 @@ export default function RegisterPage() {
               </button>
             </div>
           ) : (
-            <div className="rounded-3xl border border-slate-200 bg-white/90 backdrop-blur-sm p-7 sm:p-9 shadow-xl shadow-slate-200/60 flex flex-col gap-6">
+            <div className="rounded-3xl border border-slate-200 dark:border-emerald-400/20 bg-white/90 dark:bg-[#0d1d16]/95 backdrop-blur-sm p-5 sm:p-9 shadow-xl shadow-slate-200/60 dark:shadow-black/40 flex flex-col gap-5 sm:gap-6">
               <div className="flex flex-col gap-1.5 text-center">
                 <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
                   Buat Akun Baru
@@ -370,7 +342,7 @@ export default function RegisterPage() {
         </div>
       </main>
 
-      <footer className="relative z-10 w-full border-t border-slate-200 bg-white/80 backdrop-blur-sm py-5 px-4 sm:px-8">
+      <footer className="relative z-10 w-full border-t border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-[#091711]/80 backdrop-blur-sm py-4 px-4 sm:px-8">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs font-medium text-slate-500">
           <p>© {new Date().getFullYear()} TRANSINDO AIOT STUDIO. Hak cipta dilindungi undang-undang.</p>
           <div className="flex items-center gap-5">

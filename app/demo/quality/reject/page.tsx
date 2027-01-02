@@ -256,14 +256,35 @@ export default function RejectSamplePage() {
 
   useEffect(() => { setMounted(true); }, []);
   useEffect(() => {
-    try { setDark(localStorage.getItem("hmi-theme") === "dark"); } catch {}
+    try {
+      const saved = localStorage.getItem("theme") ?? localStorage.getItem("hmi-theme");
+      setDark(saved ? saved === "dark" : document.documentElement.classList.contains("dark"));
+    } catch {}
+    const onThemeEvent = (e: Event) => {
+      const next = (e as CustomEvent<{ theme?: "light" | "dark" }>).detail?.theme;
+      if (next === "dark" || next === "light") setDark(next === "dark");
+    };
+    const onStorage = (e: StorageEvent) => {
+      if ((e.key === "theme" || e.key === "hmi-theme") && (e.newValue === "dark" || e.newValue === "light")) setDark(e.newValue === "dark");
+    };
+    window.addEventListener("themechange", onThemeEvent);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("themechange", onThemeEvent);
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
   useEffect(() => () => abortRef.current?.abort(), []);
 
   const toggleTheme = () => {
     const next = !dark;
+    const mode = next ? "dark" : "light";
     setDark(next);
-    try { localStorage.setItem("hmi-theme", next ? "dark" : "light"); } catch {}
+    try {
+      localStorage.setItem("hmi-theme", mode);
+      localStorage.setItem("theme", mode);
+    } catch {}
+    window.dispatchEvent(new CustomEvent("themechange", { detail: { theme: mode } }));
   };
 
   const tick = useCallback(() => {

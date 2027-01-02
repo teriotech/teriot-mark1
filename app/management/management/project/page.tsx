@@ -648,7 +648,7 @@ export default function ProjectManagementPage() {
   }, [projects, searchTerm, statusFilter]);
 
   return (
-    <div className="min-h-screen bg-white font-sans text-slate-900">
+    <div className="min-h-screen bg-white dark:bg-transparent font-sans text-slate-900 dark:text-slate-100 overflow-x-clip">
       <div className="bg-white border-b border-slate-200 px-8 py-5 flex justify-between items-center sticky top-0 z-40 shadow-sm">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">Project Management</h1>

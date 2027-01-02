@@ -2799,7 +2799,7 @@ export default function PdfEditorPage() {
         {/* area halaman */}
         <div className="flex min-w-0 flex-1 flex-col">
           {pdfDoc && <div className="border-b border-slate-200 bg-white lg:hidden">{inspector}</div>}
-          <div ref={scrollRef} className="custom-scrollbar relative min-h-0 flex-1 overflow-auto bg-slate-100">
+          <div ref={scrollRef} className="custom-scrollbar relative min-h-0 flex-1 overflow-auto bg-slate-100 dark:bg-[#07120d]">
             {!pdfDoc ? (
               <div className="flex h-full items-center justify-center p-6">
                 <div
@@ -2833,7 +2833,8 @@ export default function PdfEditorPage() {
               <div className="flex min-h-full min-w-full">
                 <div className="m-auto p-6">
                   <div
-                    className="relative bg-white shadow-xl shadow-slate-300/60 ring-1 ring-slate-200"
+                    data-print-surface="true"
+                    className="print-surface relative bg-white shadow-xl shadow-slate-300/60 dark:shadow-black/50 ring-1 ring-slate-200 dark:ring-emerald-500/20"
                     style={{ width: pw * zoom, height: ph * zoom }}
                   >
                     <canvas ref={canvasRef} className="absolute left-0 top-0" style={{ width: pw * zoom, height: ph * zoom }} />

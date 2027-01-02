@@ -58,8 +58,13 @@ const CSS = `
   from { opacity: 0.25; transform: translateX(-28px) scale(0.99); }
   to { opacity: 1; transform: translateX(0) scale(1); }
 }
+@keyframes sheetUp {
+  from { opacity: 0.4; transform: translateY(24px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 .ov-slide-next { animation: slideInRight 0.34s cubic-bezier(0.22, 1, 0.36, 1); }
 .ov-slide-prev { animation: slideInLeft 0.34s cubic-bezier(0.22, 1, 0.36, 1); }
+.ov-sheet-up { animation: sheetUp 0.24s cubic-bezier(0.22, 1, 0.36, 1); }
 `;
 
 type DeviceCategory = "SENSOR" | "INSTRUMENT" | "MECHANICAL";
@@ -1056,19 +1061,21 @@ function DeviceAiBody({
   };
 
   return (
-    <div className={compact ? "space-y-2.5 text-[11px] leading-relaxed font-sans" : "grid grid-cols-1 lg:grid-cols-12 gap-5 text-[13px] leading-relaxed font-sans"}>
+    <div className={compact ? "space-y-3 text-[12px] leading-relaxed font-sans" : "grid grid-cols-1 lg:grid-cols-12 gap-5 text-[13px] leading-relaxed font-sans"}>
       <div className={compact ? "space-y-2.5" : "lg:col-span-7 space-y-4"}>
-        <div className="flex items-center justify-between gap-2">
-          <div>
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
             <p className="font-semibold text-sm leading-snug">{device.name}</p>
-            <p className="opacity-70 text-[11px] font-mono mt-0.5">{machine.title} · {device.category} · {device.reading}</p>
+            <p className="opacity-70 text-[11px] font-mono mt-0.5 break-words">
+              {machine.title} · {device.category} · {device.reading}
+            </p>
           </div>
-          <span className={`px-2 py-0.5 text-[10px] font-mono font-semibold border rounded ${badgeClass}`}>
+          <span className={`px-2 py-0.5 text-[10px] font-mono font-semibold border rounded shrink-0 ${badgeClass}`}>
             {device.status}
           </span>
         </div>
 
-        <div className={`rounded-md border p-3 space-y-2 ${dark ? "bg-slate-950/60 border-cyan-400/20" : "bg-white/90 border-slate-200"}`}>
+        <div className={`rounded-lg border p-3 space-y-2 ${dark ? "bg-slate-950/60 border-cyan-400/20" : "bg-white/95 border-slate-200"}`}>
           <p className={`text-[10px] font-mono font-semibold uppercase tracking-wider ${dark ? "text-cyan-300" : "text-teal-700"}`}>
             a. Preventive Maintenance (PM)
           </p>
@@ -1076,26 +1083,26 @@ function DeviceAiBody({
             <div className="space-y-0.5">
               <p className="text-[10px] font-mono opacity-60">TERAKHIR DILAKUKAN</p>
               <p className="font-semibold">{device.pm.lastDone} · {device.pm.lastPic}</p>
-              <p className="opacity-85">{device.pm.lastTask}</p>
+              <p className="opacity-85 text-[11.5px]">{device.pm.lastTask}</p>
               <div className={`mt-1.5 inline-flex flex-wrap items-center gap-1 px-2 py-0.5 rounded border text-[10px] ${dark ? "bg-emerald-950/60 border-emerald-500/40 text-emerald-300" : "bg-emerald-50 border-emerald-300 text-emerald-700"}`}>
                 <span className="font-semibold font-mono">✓ APPROVED</span>
                 <span>· {device.pm.approvedBy} ({device.pm.approvedRole}) · {device.pm.approvedAt}</span>
               </div>
             </div>
-            <div className="space-y-0.5">
+            <div className="space-y-0.5 pt-1 sm:pt-0 border-t sm:border-t-0 border-slate-200/60">
               <p className="text-[10px] font-mono opacity-60">JADWAL BERIKUTNYA</p>
               <p className={`font-semibold ${dark ? "text-amber-300" : "text-amber-700"}`}>{device.pm.nextDue} · {device.pm.nextPic}</p>
-              <p className="opacity-85">{device.pm.nextTask}</p>
+              <p className="opacity-85 text-[11.5px]">{device.pm.nextTask}</p>
             </div>
           </div>
         </div>
 
-        <div className={`rounded-md border p-3 space-y-2 ${dark ? "bg-slate-950/60 border-cyan-400/20" : "bg-white/90 border-slate-200"}`}>
+        <div className={`rounded-lg border p-3 space-y-2 ${dark ? "bg-slate-950/60 border-cyan-400/20" : "bg-white/95 border-slate-200"}`}>
           <div className="flex items-center justify-between gap-2">
             <p className={`text-[10px] font-mono font-semibold uppercase tracking-wider ${dark ? "text-cyan-300" : "text-teal-700"}`}>
-              b. Corrective Maintenance (CM) History
+              b. Corrective Maintenance (CM)
             </p>
-            <span className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded border ${
+            <span className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded border shrink-0 ${
               device.cmHistory.length > 0
                 ? "bg-amber-50 border-amber-200 text-amber-700"
                 : "bg-emerald-50 border-emerald-300 text-emerald-700"
@@ -1104,13 +1111,13 @@ function DeviceAiBody({
             </span>
           </div>
           {device.cmHistory.length === 0 ? (
-            <p className={`text-[11px] opacity-85 ${dark ? "text-emerald-300" : "text-emerald-700"}`}>
+            <p className={`text-[11.5px] opacity-85 ${dark ? "text-emerald-300" : "text-emerald-700"}`}>
               Belum pernah dilakukan Corrective Maintenance sejak pemasangan ({device.lifetime.installedAt}).
             </p>
           ) : (
             <div className="space-y-2">
               {device.cmHistory.map((cm, idx) => (
-                <div key={`${cm.date}-${idx}`} className={`rounded border p-2.5 ${dark ? "bg-slate-900/70 border-amber-400/25" : "bg-amber-50/60 border-amber-200"}`}>
+                <div key={`${cm.date}-${idx}`} className={`rounded-md border p-2.5 text-[11.5px] ${dark ? "bg-slate-900/70 border-amber-400/25" : "bg-amber-50/60 border-amber-200"}`}>
                   <div className="flex flex-wrap justify-between gap-1 font-semibold">
                     <span>{cm.date} · {cm.pic}</span>
                     <span className={`font-mono ${dark ? "text-rose-400" : "text-rose-600"}`}>
@@ -1125,29 +1132,29 @@ function DeviceAiBody({
           )}
         </div>
 
-        <div className={`rounded-md border p-3 ${dark ? "bg-slate-950/60 border-cyan-400/20" : "bg-white/90 border-slate-200"}`}>
+        <div className={`rounded-lg border p-3 ${dark ? "bg-slate-950/60 border-cyan-400/20" : "bg-white/95 border-slate-200"}`}>
           <div className="flex items-center justify-between gap-2 mb-1">
             <p className={`text-[10px] font-mono font-semibold uppercase tracking-wider ${dark ? "text-cyan-300" : "text-teal-700"}`}>
-              c. Sparepart Stock Condition
+              c. Sparepart Stock
             </p>
-            <span className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded border ${stockLow ? "bg-rose-50 border-rose-200 text-rose-700" : "bg-emerald-50 border-emerald-300 text-emerald-700"}`}>
+            <span className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded border shrink-0 ${stockLow ? "bg-rose-50 border-rose-200 text-rose-700" : "bg-emerald-50 border-emerald-300 text-emerald-700"}`}>
               {device.sparepart.stock === 0 ? "HABIS" : stockLow ? "MENIPIS" : "AMAN"}
             </span>
           </div>
-          <p className="font-semibold"><span className="font-mono">{device.sparepart.partNo}</span> — {device.sparepart.partName}</p>
-          <p className="opacity-85 mt-0.5">
-            Stok tersedia: <span className="font-mono font-semibold">{device.sparepart.stock} {device.sparepart.unit}</span> (Min. safety stock: <span className="font-mono">{device.sparepart.minStock} {device.sparepart.unit}</span>)
+          <p className="font-semibold text-[12px]"><span className="font-mono">{device.sparepart.partNo}</span> — {device.sparepart.partName}</p>
+          <p className="opacity-85 mt-0.5 text-[11.5px]">
+            Tersedia: <span className="font-mono font-semibold">{device.sparepart.stock} {device.sparepart.unit}</span> (Min: <span className="font-mono">{device.sparepart.minStock} {device.sparepart.unit}</span>)
           </p>
         </div>
 
-        <div className={`rounded-md border p-3 space-y-2 ${dark ? "bg-slate-950/60 border-cyan-400/20" : "bg-white/90 border-slate-200"}`}>
+        <div className={`rounded-lg border p-3 space-y-2 ${dark ? "bg-slate-950/60 border-cyan-400/20" : "bg-white/95 border-slate-200"}`}>
           <div className="flex items-center justify-between">
             <p className={`text-[10px] font-mono font-semibold uppercase tracking-wider ${dark ? "text-cyan-300" : "text-teal-700"}`}>
               d. Lifetime Monitoring
             </p>
             <span className="font-mono font-semibold tabular-nums">Sisa {lifeLeft}%</span>
           </div>
-          <div className="w-full h-2.5 rounded bg-slate-200 overflow-hidden">
+          <div className="w-full h-2.5 rounded-full bg-slate-200 overflow-hidden">
             <div
               className={`h-full transition-all ${
                 device.lifetime.usedPct >= 85
@@ -1159,27 +1166,27 @@ function DeviceAiBody({
               style={{ width: `${device.lifetime.usedPct}%` }}
             />
           </div>
-          <div className="flex flex-wrap justify-between gap-1 text-[11px] opacity-85">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-1 text-[11px] opacity-85">
             <span>Pasang: <strong className="font-mono">{device.lifetime.installedAt}</strong></span>
-            <span>Pakai: <strong className="font-mono">{device.lifetime.hoursUsed.toLocaleString("id-ID")} / {device.lifetime.hoursMax.toLocaleString("id-ID")} jam</strong></span>
+            <span>Pakai: <strong className="font-mono">{device.lifetime.hoursUsed.toLocaleString("id-ID")} / {device.lifetime.hoursMax.toLocaleString("id-ID")} j</strong></span>
             <span>Est. Ganti: <strong className="font-mono">{device.lifetime.replaceAt}</strong></span>
           </div>
         </div>
 
-        <div className={`rounded-md border p-3 ${dark ? "bg-slate-950/60 border-cyan-400/20" : "bg-white/90 border-slate-200"}`}>
+        <div className={`rounded-lg border p-3 ${dark ? "bg-slate-950/60 border-cyan-400/20" : "bg-white/95 border-slate-200"}`}>
           <p className={`text-[10px] font-mono font-semibold uppercase tracking-wider mb-1.5 ${dark ? "text-cyan-300" : "text-teal-700"}`}>
             e. Maintenance Cost (Juta Rp)
           </p>
-          <div className="flex flex-wrap justify-between gap-2 mb-2 text-[11px]">
-            <span>Preventive: <strong className={`font-mono ${dark ? "text-emerald-400" : "text-emerald-700"}`}>{formatIdr(device.cost.preventiveIdr)}</strong></span>
-            <span>Est. Corrective: <strong className={`font-mono ${dark ? "text-rose-400" : "text-rose-600"}`}>{formatIdr(device.cost.correctiveEstIdr)}</strong></span>
+          <div className="flex flex-wrap justify-between gap-2 mb-2 text-[11.5px]">
+            <span>PM: <strong className={`font-mono ${dark ? "text-emerald-400" : "text-emerald-700"}`}>{formatIdr(device.cost.preventiveIdr)}</strong></span>
+            <span>Est. CM: <strong className={`font-mono ${dark ? "text-rose-400" : "text-rose-600"}`}>{formatIdr(device.cost.correctiveEstIdr)}</strong></span>
           </div>
-          <div className={compact ? "w-full h-[76px]" : "w-full h-[140px]"}>
+          <div className={compact ? "w-full h-[84px]" : "w-full h-[140px]"}>
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={costData} layout="vertical" margin={{ top: 2, right: 14, left: 10, bottom: 0 }}>
+              <BarChart data={costData} layout="vertical" margin={{ top: 2, right: 12, left: 4, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke={dark ? "#164e63" : "#cbd5e1"} horizontal={false} />
                 <XAxis type="number" stroke={dark ? "#67e8f9" : "#64748b"} fontSize={10} fontFamily="JetBrains Mono, monospace" />
-                <YAxis type="category" dataKey="name" width={92} stroke={dark ? "#67e8f9" : "#475569"} fontSize={10} fontFamily="Inter, sans-serif" />
+                <YAxis type="category" dataKey="name" width={86} stroke={dark ? "#67e8f9" : "#475569"} fontSize={10} fontFamily="Inter, sans-serif" />
                 <Tooltip
                   contentStyle={{
                     backgroundColor: dark ? "#050c18" : "#ffffff",
@@ -1202,7 +1209,7 @@ function DeviceAiBody({
         </div>
       </div>
 
-      <div className={compact ? `border-t pt-2.5 space-y-2.5 ${dark ? "border-cyan-400/25" : "border-slate-200"}` : `lg:col-span-5 border-t lg:border-t-0 lg:border-l pt-3 lg:pt-0 lg:pl-5 flex flex-col gap-3.5 ${dark ? "border-cyan-400/25" : "border-slate-200"}`}>
+      <div className={compact ? `border-t pt-3 space-y-3 ${dark ? "border-cyan-400/25" : "border-slate-200"}` : `lg:col-span-5 border-t lg:border-t-0 lg:border-l pt-3 lg:pt-0 lg:pl-5 flex flex-col gap-3.5 ${dark ? "border-cyan-400/25" : "border-slate-200"}`}>
         <div className="space-y-2 font-sans">
           <p className={`text-[10px] font-mono font-semibold uppercase tracking-wider ${dark ? "text-cyan-300" : "text-teal-700"}`}>
             Ringkasan & Rekomendasi AI · {device.tag}
@@ -1216,12 +1223,12 @@ function DeviceAiBody({
             </div>
           )}
           {!aiLoading && aiError && (
-            <div className="space-y-1.5">
-              <p className={dark ? "text-rose-400 font-semibold" : "text-rose-600 font-semibold"}>{aiError}</p>
+            <div className="space-y-2">
+              <p className={dark ? "text-rose-400 font-semibold text-[12px]" : "text-rose-600 font-semibold text-[12px]"}>{aiError}</p>
               <button
                 type="button"
                 onClick={onRetry}
-                className={`border rounded px-2.5 py-1 text-[11px] font-semibold ${
+                className={`border rounded-md px-3 py-1.5 text-[11px] font-semibold ${
                   dark ? "border-cyan-400/40 text-cyan-200" : "border-teal-600/40 text-teal-800"
                 }`}
               >
@@ -1230,11 +1237,11 @@ function DeviceAiBody({
             </div>
           )}
           {!aiLoading && !aiError && aiReply && (
-            <div className="space-y-1.5">{renderAiMarkdown(aiReply, dark)}</div>
+            <div className="space-y-1.5 text-[12px]">{renderAiMarkdown(aiReply, dark)}</div>
           )}
         </div>
 
-        <div className={`mt-auto rounded-md border p-3 space-y-2.5 font-sans ${dark ? "bg-slate-950/70 border-cyan-400/30" : "bg-slate-50 border-slate-200"}`}>
+        <div className={`mt-auto rounded-lg border p-3 space-y-2.5 font-sans ${dark ? "bg-slate-950/70 border-cyan-400/30" : "bg-slate-50 border-slate-200"}`}>
           <p className={`text-[10px] font-mono font-semibold uppercase tracking-wider ${dark ? "text-cyan-300" : "text-teal-700"}`}>
             Tanya Lanjutan · AI Assistant
           </p>
@@ -1273,10 +1280,10 @@ function DeviceAiBody({
                 type="button"
                 disabled={chatLoading}
                 onClick={() => onAskFollowUp(hint)}
-                className={`px-2 py-1 rounded border text-[11px] transition-colors disabled:opacity-50 ${
+                className={`px-2.5 py-1 rounded-full border text-[11px] transition-colors disabled:opacity-50 ${
                   dark
                     ? "border-cyan-400/30 text-cyan-200 hover:bg-cyan-400/15"
-                    : "border-teal-600/30 text-teal-800 hover:bg-teal-50"
+                    : "border-teal-600/30 bg-white text-teal-800 hover:bg-teal-50"
                 }`}
               >
                 {hint}
@@ -1289,8 +1296,8 @@ function DeviceAiBody({
               type="text"
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
-              placeholder={`Tanyakan apa saja tentang ${device.tag}...`}
-              className={`flex-1 min-w-0 px-3 py-1.5 rounded-md border text-[12px] font-sans outline-none ${
+              placeholder={`Tanya tentang ${device.tag}...`}
+              className={`flex-1 min-w-0 px-3 py-2 rounded-md border text-[12px] font-sans outline-none ${
                 dark
                   ? "bg-slate-900 border-cyan-400/40 text-slate-100 placeholder:text-slate-400 focus:border-cyan-300"
                   : "bg-white border-slate-300 text-slate-800 placeholder:text-slate-400 focus:border-teal-600"
@@ -1299,7 +1306,7 @@ function DeviceAiBody({
             <button
               type="submit"
               disabled={chatLoading}
-              className={`px-3 py-1.5 rounded-md text-[11px] font-mono font-semibold uppercase border shrink-0 disabled:opacity-50 ${
+              className={`px-3.5 py-2 rounded-md text-[11px] font-mono font-semibold uppercase border shrink-0 disabled:opacity-50 ${
                 dark
                   ? "bg-cyan-500/20 border-cyan-400/50 text-cyan-100 hover:bg-cyan-500/30"
                   : "bg-teal-700 border-teal-700 text-white hover:bg-teal-800"
@@ -1370,6 +1377,7 @@ function MachineOverview3D({
   const arDotRef = useRef<SVGCircleElement>(null);
   const resetRef = useRef<() => void>(() => {});
   const [listOpen, setListOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const live = useRef({ machine, dark, running, selectedDevice, expanded, isMobile });
   live.current = { machine, dark, running, selectedDevice, expanded, isMobile };
@@ -1386,12 +1394,23 @@ function MachineOverview3D({
     return () => mq.removeEventListener("change", sync);
   }, []);
 
+  useEffect(() => {
+    if (selectedDevice && isMobile) {
+      setListOpen(false);
+      setGuideOpen(false);
+    }
+  }, [selectedDevice, isMobile]);
+
   const instrumentList = useMemo(
     () => machine.devices.filter((d) => d.category === "INSTRUMENT" || d.category === "SENSOR"),
     [machine.devices]
   );
   const mechanicalList = useMemo(
     () => machine.devices.filter((d) => d.category === "MECHANICAL"),
+    [machine.devices]
+  );
+  const alertCount = useMemo(
+    () => machine.devices.filter((d) => d.status !== "GOOD").length,
     [machine.devices]
   );
 
@@ -1431,10 +1450,11 @@ function MachineOverview3D({
       const w = host.clientWidth || 1000;
       const h = host.clientHeight || 600;
       const aspect = w / h;
-      const dist = aspect < 0.85 ? 18.8 : aspect < 1.25 ? 15.8 : 13.6;
+      const dist = aspect < 0.72 ? 21.5 : aspect < 0.95 ? 18.8 : aspect < 1.25 ? 15.8 : 13.6;
       const targetX = aspect < 1.1 ? 0 : 0.6;
-      camera.position.set(aspect < 0.85 ? 3.8 : 5.0, aspect < 0.85 ? 6.8 : 6.0, dist);
-      controls.target.set(targetX, 2.0, 0);
+      const targetY = aspect < 0.85 ? 1.65 : 2.0;
+      camera.position.set(aspect < 0.85 ? 3.2 : 5.0, aspect < 0.85 ? 6.6 : 6.0, dist);
+      controls.target.set(targetX, targetY, 0);
       controls.update();
     };
     resetRef.current = fitCamera;
@@ -1585,7 +1605,7 @@ function MachineOverview3D({
         const cardH = arCardRef.current.offsetHeight || 420;
         const preferRight = axPx < cw * 0.45;
         const cardX = clamp(preferRight ? axPx + 42 : axPx - cardW - 42, 12, Math.max(12, cw - cardW - 12));
-        const cardY = clamp(ayPx - cardH * 0.36, 56, Math.max(56, ch - cardH - 56));
+        const cardY = clamp(ayPx - cardH * 0.36, 62, Math.max(62, ch - cardH - 58));
 
         arCardRef.current.style.transform = `translate3d(${cardX.toFixed(1)}px, ${cardY.toFixed(1)}px, 0)`;
 
@@ -1611,9 +1631,10 @@ function MachineOverview3D({
   }, [machine.id]);
 
   const showFloatingAr = !!selectedDevice && !expanded;
+  const hidePinsMobile = isMobile && (showFloatingAr || listOpen || guideOpen);
   const glassCls = dark
-    ? "bg-[#061224]/80 border-cyan-400/35 text-slate-100 backdrop-blur-md shadow-[0_8px_28px_rgba(0,0,0,0.4)]"
-    : "bg-white/85 border-slate-300/90 text-slate-800 backdrop-blur-md shadow-[0_8px_24px_rgba(15,23,42,0.12)]";
+    ? "bg-[#061224]/85 border-cyan-400/35 text-slate-100 backdrop-blur-md shadow-[0_8px_28px_rgba(0,0,0,0.4)]"
+    : "bg-white/90 border-slate-300/90 text-slate-800 backdrop-blur-md shadow-[0_8px_24px_rgba(15,23,42,0.12)]";
 
   const renderPartBtn = (d: DeviceTag) => {
     const active = selectedDevice?.id === d.id;
@@ -1627,27 +1648,27 @@ function MachineOverview3D({
           if (isMobile) setListOpen(false);
           onSelectDevice(d);
         }}
-        className={`w-full text-left px-2.5 py-2 rounded-md border transition-all ${
+        className={`w-full text-left px-3 py-2.5 rounded-lg border transition-all ${
           active
             ? dark
               ? "bg-cyan-500/25 border-cyan-300 text-slate-50"
               : "bg-teal-50/95 border-teal-600 text-slate-900"
             : dark
-            ? "bg-slate-900/55 border-slate-700/70 hover:bg-slate-800/80 text-slate-100"
-            : "bg-white/75 border-slate-200 hover:bg-white text-slate-800"
+            ? "bg-slate-900/60 border-slate-700/70 hover:bg-slate-800/80 text-slate-100"
+            : "bg-white/85 border-slate-200 hover:bg-white text-slate-800"
         }`}
       >
         <div className="flex items-center justify-between gap-1.5">
-          <span className={`text-[10px] font-semibold font-mono ${dark ? "text-cyan-300" : "text-teal-700"}`}>
+          <span className={`text-[10.5px] font-semibold font-mono ${dark ? "text-cyan-300" : "text-teal-700"}`}>
             {d.tag}
           </span>
-          <span className="inline-flex items-center gap-1 text-[9px] font-mono opacity-85">
+          <span className="inline-flex items-center gap-1 text-[9.5px] font-mono opacity-90">
             <span className={`w-1.5 h-1.5 rounded-full ${dot}`} />
             {d.status}
           </span>
         </div>
         <p className="text-[12px] font-medium leading-snug mt-0.5 font-sans">{d.name}</p>
-        <p className="text-[10px] font-mono opacity-70 mt-0.5">
+        <p className="text-[10px] font-mono opacity-75 mt-0.5">
           {d.reading} · CM {d.cmHistory.length}x · Sisa {Math.max(0, 100 - d.lifetime.usedPct)}%
         </p>
       </button>
@@ -1658,120 +1679,272 @@ function MachineOverview3D({
     <div className={`relative w-full h-full overflow-hidden font-sans ${slideDir === "next" ? "ov-slide-next" : "ov-slide-prev"}`}>
       <div ref={hostRef} className="absolute inset-0 w-full h-full touch-none cursor-grab active:cursor-grabbing" />
 
-      <div className="absolute top-3 left-3 md:top-4 md:left-4 z-20 pointer-events-none select-none max-w-[56%] sm:max-w-[60%]">
-        <div className="inline-flex items-center gap-2">
-          <span className={`w-2 h-2 md:w-2.5 md:h-2.5 rounded-full shrink-0 ${machine.status === "CRIT" ? "bg-rose-500" : machine.status === "WARN" ? "bg-amber-500" : "bg-emerald-500"}`} />
-          <h1 className={`text-sm sm:text-lg md:text-2xl font-semibold tracking-tight truncate drop-shadow-sm ${dark ? "text-slate-100" : "text-slate-900"}`}>
-            {machine.title}
-          </h1>
+      <div className="absolute top-0 inset-x-0 z-20 p-2.5 sm:p-3 md:p-4 flex items-start justify-between gap-2 pointer-events-none">
+        <div className={`pointer-events-auto rounded-lg border px-2.5 py-1.5 sm:px-3 sm:py-2 max-w-[58%] sm:max-w-[55%] ${glassCls}`}>
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <span className={`w-2 h-2 rounded-full shrink-0 ${machine.status === "CRIT" ? "bg-rose-500" : machine.status === "WARN" ? "bg-amber-500" : "bg-emerald-500"}`} />
+            <h1 className={`text-xs sm:text-base md:text-lg font-semibold tracking-tight truncate ${dark ? "text-slate-100" : "text-slate-900"}`}>
+              {machine.title}
+            </h1>
+          </div>
+          <p className={`text-[9.5px] sm:text-[10.5px] font-mono mt-0.5 truncate opacity-80`}>
+            {machine.subtitle}
+          </p>
         </div>
-        <p className={`text-[10px] md:text-[11px] font-mono mt-0.5 truncate drop-shadow-sm ${dark ? "text-cyan-200/85" : "text-slate-700"}`}>
-          {machine.subtitle}
-        </p>
-      </div>
 
-      <div className="absolute top-3 right-3 md:top-4 md:right-4 z-20 flex items-center gap-1 md:gap-1.5 font-mono">
-        <button
-          type="button"
-          onClick={onToggleRunning}
-          className={`px-2 md:px-2.5 py-1.5 rounded-md border text-[9px] md:text-[10px] font-semibold uppercase flex items-center gap-1 ${glassCls}`}
-        >
-          <span className={`w-1.5 h-1.5 rounded-full ${running ? "bg-emerald-500 animate-pulse" : "bg-slate-400"}`} />
-          <span className="hidden sm:inline">{running ? "Live" : "Paused"}</span>
-        </button>
-        <button
-          type="button"
-          onClick={onToggleTheme}
-          className={`px-2 md:px-2.5 py-1.5 rounded-md border text-[9px] md:text-[10px] font-semibold uppercase ${glassCls}`}
-        >
-          {dark ? "Terang" : "Gelap"}
-        </button>
-        <button
-          type="button"
-          onClick={() => resetRef.current()}
-          className={`px-2 md:px-2.5 py-1.5 rounded-md border text-[9px] md:text-[10px] font-semibold uppercase ${glassCls}`}
-        >
-          Reset
-        </button>
-      </div>
-
-      <button
-        type="button"
-        aria-label="Mesin sebelumnya"
-        onClick={onPrev}
-        className={`absolute left-2 md:left-3 top-1/2 -translate-y-1/2 z-20 w-8 h-11 md:w-10 md:h-14 rounded-lg border flex items-center justify-center text-xl md:text-2xl font-semibold transition-transform active:scale-95 md:hover:scale-105 ${glassCls}`}
-      >
-        ‹
-      </button>
-      <button
-        type="button"
-        aria-label="Mesin berikutnya"
-        onClick={onNext}
-        className={`absolute right-2 md:right-3 top-1/2 -translate-y-1/2 z-20 w-8 h-11 md:w-10 md:h-14 rounded-lg border flex items-center justify-center text-xl md:text-2xl font-semibold transition-transform active:scale-95 md:hover:scale-105 ${glassCls}`}
-      >
-        ›
-      </button>
-
-      <div className={`absolute bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100%-1rem)] overflow-x-auto no-scrollbar flex items-center gap-1 px-2 py-1 rounded-full border ${glassCls}`}>
-        {MACHINES.map((m, i) => (
+        <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5 font-mono shrink-0">
           <button
-            key={m.id}
             type="button"
-            onClick={() => onJumpSlide(i)}
-            className={`whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-sans font-medium transition-all ${
-              i === slideIdx
+            onClick={onToggleRunning}
+            aria-label={running ? "Pause simulasi" : "Jalankan simulasi"}
+            className={`px-2 py-1.5 rounded-lg border text-[9.5px] sm:text-[10px] font-semibold uppercase flex items-center gap-1 ${glassCls}`}
+          >
+            <span className={`w-1.5 h-1.5 rounded-full ${running ? "bg-emerald-500 animate-pulse" : "bg-slate-400"}`} />
+            <span className="hidden sm:inline">{running ? "Live" : "Paused"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            aria-label="Ubah tema"
+            className={`px-2 py-1.5 rounded-lg border text-[9.5px] sm:text-[10px] font-semibold uppercase ${glassCls}`}
+          >
+            {dark ? "☀" : "☾"}
+            <span className="hidden sm:inline ml-1">{dark ? "Terang" : "Gelap"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => resetRef.current()}
+            aria-label="Reset kamera"
+            className={`px-2 py-1.5 rounded-lg border text-[9.5px] sm:text-[10px] font-semibold uppercase ${glassCls}`}
+          >
+            <span className="sm:hidden">↺</span>
+            <span className="hidden sm:inline">Reset</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setListOpen(false);
+              setGuideOpen((v) => !v);
+            }}
+            aria-label="Panduan"
+            className={`px-2 py-1.5 rounded-lg border text-[9.5px] sm:text-[10px] font-semibold uppercase ${
+              guideOpen
                 ? dark
-                  ? "bg-cyan-400 text-slate-950 font-semibold"
-                  : "bg-teal-700 text-white font-semibold"
-                : "opacity-80 hover:opacity-100"
+                  ? "bg-cyan-400 text-slate-950 border-cyan-300"
+                  : "bg-teal-700 text-white border-teal-700"
+                : glassCls
             }`}
           >
-            <span className="font-mono text-[10px] mr-1">{i + 1}.</span>{m.shortLabel}
+            ?
+            <span className="hidden sm:inline ml-1">Guide</span>
           </button>
-        ))}
-        <span className="text-[10px] font-mono opacity-60 px-1.5 hidden lg:inline">
-          ({slideIdx + 1}/{totalSlides} · ←/→)
-        </span>
+        </div>
       </div>
 
-      <aside
-        className={`absolute z-20 flex flex-col rounded-lg border transition-all ${glassCls} ${
-          isMobile
-            ? "left-2.5 right-2.5 bottom-14 max-h-[46vh]"
-            : "right-14 top-16 w-[248px] max-h-[calc(100%-7.5rem)]"
-        }`}
-      >
-        <button
-          type="button"
-          onClick={() => setListOpen((v) => !v)}
-          className={`px-3 py-2 flex items-center justify-between text-[10px] font-semibold font-mono uppercase tracking-wider ${
-            listOpen ? (dark ? "border-b border-cyan-400/25" : "border-b border-slate-300/80") : ""
-          }`}
-        >
-          <span>List Maintenance ({machine.devices.length})</span>
-          <span>{listOpen ? "−" : "+"}</span>
-        </button>
+      {!hidePinsMobile && (
+        <div className="pointer-events-none absolute top-[66px] sm:top-[76px] left-1/2 -translate-x-1/2 z-10 px-2.5 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-medium whitespace-nowrap opacity-80 bg-slate-900/55 text-white backdrop-blur-sm md:hidden">
+          Geser putar · Cubit zoom · Ketuk pin
+        </div>
+      )}
 
-        {listOpen && (
-          <div className="p-2.5 space-y-3 overflow-y-auto">
-            <div className="space-y-1.5">
-              <p className={`text-[9px] font-semibold font-mono uppercase tracking-wider ${dark ? "text-cyan-300" : "text-teal-700"}`}>
-                Instrument & Sensor ({instrumentList.length})
-              </p>
-              {instrumentList.map(renderPartBtn)}
-            </div>
+      {!showFloatingAr && !listOpen && !guideOpen && (
+        <>
+          <button
+            type="button"
+            aria-label="Mesin sebelumnya"
+            onClick={onPrev}
+            className={`absolute left-2 md:left-3 top-1/2 -translate-y-1/2 z-20 w-8 h-10 md:w-10 md:h-14 rounded-lg border flex items-center justify-center text-xl md:text-2xl font-semibold transition-transform active:scale-95 md:hover:scale-105 ${glassCls}`}
+          >
+            ‹
+          </button>
+          <button
+            type="button"
+            aria-label="Mesin berikutnya"
+            onClick={onNext}
+            className={`absolute right-2 md:right-3 top-1/2 -translate-y-1/2 z-20 w-8 h-10 md:w-10 md:h-14 rounded-lg border flex items-center justify-center text-xl md:text-2xl font-semibold transition-transform active:scale-95 md:hover:scale-105 ${glassCls}`}
+          >
+            ›
+          </button>
+        </>
+      )}
 
-            <div className="space-y-1.5">
-              <p className={`text-[9px] font-semibold font-mono uppercase tracking-wider ${dark ? "text-amber-300" : "text-amber-700"}`}>
-                Mechanical ({mechanicalList.length})
+      {guideOpen && (
+        <>
+          <div className="fixed inset-0 z-30 bg-slate-950/35 backdrop-blur-[1px]" onClick={() => setGuideOpen(false)} />
+          <div
+            role="dialog"
+            aria-label="Panduan penggunaan"
+            className={`absolute z-40 rounded-xl border p-3.5 ov-sheet-up ${glassCls} ${
+              isMobile
+                ? "inset-x-3 bottom-16 max-h-[62dvh] overflow-y-auto"
+                : "right-4 top-16 w-[300px]"
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 mb-2.5">
+              <p className={`text-xs font-semibold font-mono uppercase tracking-wider ${dark ? "text-cyan-300" : "text-teal-700"}`}>
+                Panduan Cepat
               </p>
-              {mechanicalList.map(renderPartBtn)}
+              <button
+                type="button"
+                onClick={() => setGuideOpen(false)}
+                aria-label="Tutup panduan"
+                className="w-6 h-6 rounded-md border border-slate-400/40 text-xs font-bold flex items-center justify-center"
+              >
+                ✕
+              </button>
             </div>
+            <div className="space-y-2.5 text-[12px] leading-relaxed">
+              <div className="flex items-start gap-2.5">
+                <span className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5 ${dark ? "bg-cyan-400 text-slate-950" : "bg-teal-700 text-white"}`}>1</span>
+                <p><strong>Putar & Zoom 3D:</strong> Geser layar untuk memutar mesin, cubit dua jari untuk zoom. Ketuk <strong>Reset</strong> jika posisi miring.</p>
+              </div>
+              <div className="flex items-start gap-2.5">
+                <span className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5 ${dark ? "bg-cyan-400 text-slate-950" : "bg-teal-700 text-white"}`}>2</span>
+                <p><strong>Pilih Komponen:</strong> Ketuk pin warna di model 3D atau buka tombol <strong>Komponen</strong> di bawah untuk melihat list lengkap.</p>
+              </div>
+              <div className="flex items-start gap-2.5">
+                <span className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5 ${dark ? "bg-cyan-400 text-slate-950" : "bg-teal-700 text-white"}`}>3</span>
+                <p><strong>Detail & Tanya AI:</strong> Cek PM, riwayat CM, stok sparepart, biaya, serta tanya lanjutan langsung ke AI Assistant.</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setGuideOpen(false)}
+              className={`mt-3 w-full py-2 rounded-lg text-[11px] font-semibold font-mono uppercase ${
+                dark ? "bg-cyan-400 text-slate-950" : "bg-teal-700 text-white"
+              }`}
+            >
+              Mengerti
+            </button>
           </div>
-        )}
-      </aside>
+        </>
+      )}
 
-      {machine.devices.map((d, i) => {
+      {!(isMobile && showFloatingAr) && (
+        <div className={`absolute bottom-2.5 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100%-1rem)] overflow-x-auto no-scrollbar flex items-center gap-1 px-1.5 py-1 rounded-full border ${glassCls}`}>
+          {MACHINES.map((m, i) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => onJumpSlide(i)}
+              className={`whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-sans font-medium transition-all ${
+                i === slideIdx
+                  ? dark
+                    ? "bg-cyan-400 text-slate-950 font-semibold"
+                    : "bg-teal-700 text-white font-semibold"
+                  : "opacity-80 hover:opacity-100"
+              }`}
+            >
+              <span className="font-mono text-[10px] mr-1">{i + 1}.</span>{m.shortLabel}
+            </button>
+          ))}
+          <span className="text-[10px] font-mono opacity-60 px-1.5 hidden lg:inline">
+            ({slideIdx + 1}/{totalSlides} · ←/→)
+          </span>
+        </div>
+      )}
+
+      {isMobile ? (
+        !showFloatingAr && !guideOpen && (
+          <>
+            {listOpen && (
+              <div
+                className="fixed inset-0 z-20 bg-slate-950/35 backdrop-blur-[1px]"
+                onClick={() => setListOpen(false)}
+              />
+            )}
+            <aside
+              className={`absolute z-30 transition-all ${
+                listOpen
+                  ? `inset-x-2.5 bottom-14 max-h-[56dvh] flex flex-col rounded-xl border ov-sheet-up ${glassCls}`
+                  : "left-1/2 -translate-x-1/2 bottom-14"
+              }`}
+            >
+              {listOpen ? (
+                <>
+                  <div className={`px-3.5 py-2.5 flex items-center justify-between border-b ${dark ? "border-cyan-400/25" : "border-slate-300/80"}`}>
+                    <div>
+                      <p className="text-[11px] font-semibold font-mono uppercase tracking-wider">
+                        List Maintenance ({machine.devices.length})
+                      </p>
+                      <p className="text-[10px] opacity-70">Pilih komponen untuk melihat detail & AI Summary</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setListOpen(false)}
+                      aria-label="Tutup daftar komponen"
+                      className="w-7 h-7 rounded-md border border-slate-400/40 flex items-center justify-center text-xs font-bold shrink-0"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  <div className="p-2.5 space-y-3 overflow-y-auto overscroll-contain">
+                    <div className="space-y-1.5">
+                      <p className={`text-[9.5px] font-semibold font-mono uppercase tracking-wider ${dark ? "text-cyan-300" : "text-teal-700"}`}>
+                        Instrument & Sensor ({instrumentList.length})
+                      </p>
+                      {instrumentList.map(renderPartBtn)}
+                    </div>
+                    <div className="space-y-1.5">
+                      <p className={`text-[9.5px] font-semibold font-mono uppercase tracking-wider ${dark ? "text-amber-300" : "text-amber-700"}`}>
+                        Mechanical ({mechanicalList.length})
+                      </p>
+                      {mechanicalList.map(renderPartBtn)}
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setListOpen(true)}
+                  className={`px-3.5 py-2 rounded-full border text-[11px] font-mono font-semibold flex items-center gap-2 whitespace-nowrap ${glassCls}`}
+                >
+                  <span>Komponen ({machine.devices.length})</span>
+                  {alertCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-amber-500 text-slate-950">
+                      {alertCount} Alert
+                    </span>
+                  )}
+                  <span className="opacity-70">▲</span>
+                </button>
+              )}
+            </aside>
+          </>
+        )
+      ) : (
+        <aside className={`absolute z-20 right-14 top-[72px] w-[252px] max-h-[calc(100%-8rem)] flex flex-col rounded-xl border transition-all ${glassCls}`}>
+          <button
+            type="button"
+            onClick={() => setListOpen((v) => !v)}
+            className={`px-3 py-2 flex items-center justify-between text-[10px] font-semibold font-mono uppercase tracking-wider ${
+              listOpen ? (dark ? "border-b border-cyan-400/25" : "border-b border-slate-300/80") : ""
+            }`}
+          >
+            <span>List Maintenance ({machine.devices.length})</span>
+            <span>{listOpen ? "−" : "+"}</span>
+          </button>
+
+          {listOpen && (
+            <div className="p-2.5 space-y-3 overflow-y-auto">
+              <div className="space-y-1.5">
+                <p className={`text-[9px] font-semibold font-mono uppercase tracking-wider ${dark ? "text-cyan-300" : "text-teal-700"}`}>
+                  Instrument & Sensor ({instrumentList.length})
+                </p>
+                {instrumentList.map(renderPartBtn)}
+              </div>
+
+              <div className="space-y-1.5">
+                <p className={`text-[9px] font-semibold font-mono uppercase tracking-wider ${dark ? "text-amber-300" : "text-amber-700"}`}>
+                  Mechanical ({mechanicalList.length})
+                </p>
+                {mechanicalList.map(renderPartBtn)}
+              </div>
+            </div>
+          )}
+        </aside>
+      )}
+
+      {!hidePinsMobile && machine.devices.map((d, i) => {
         const isActive = selectedDevice?.id === d.id;
         const tone =
           d.status === "CRIT"
@@ -1786,7 +1959,7 @@ function MachineOverview3D({
             data-at={d.at.join(",")}
             ref={(el) => { tagRefs.current[i] = el; }}
             onClick={() => onSelectDevice(d)}
-            className={`absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap px-1.5 md:px-2 py-0.5 md:py-1 text-[9px] md:text-[10px] font-semibold font-mono border rounded shadow-md transition-all cursor-pointer z-[8] ${
+            className={`absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap px-2 py-1 text-[9.5px] md:text-[10px] font-semibold font-mono border rounded-md shadow-md transition-all cursor-pointer z-[8] ${
               isActive ? "bg-cyan-400 text-slate-950 border-white ring-2 ring-cyan-200/80" : `${tone} hover:brightness-110`
             }`}
           >
@@ -1810,73 +1983,88 @@ function MachineOverview3D({
       )}
 
       {showFloatingAr && selectedDevice && (
-        <div
-          ref={arCardRef}
-          style={isMobile ? undefined : { willChange: "transform" }}
-          className={`absolute z-30 flex flex-col rounded-lg border backdrop-blur-md ${
-            isMobile
-              ? "inset-x-2 bottom-2 max-h-[70%]"
-              : "top-0 left-0 w-[min(390px,45vw)] max-h-[calc(100%-6rem)]"
-          } ${
-            dark
-              ? "bg-[#061224]/95 border-cyan-400/60 text-slate-100 shadow-[0_0_28px_rgba(34,211,238,0.25)]"
-              : "bg-white/97 border-teal-600/50 text-slate-800 shadow-[0_14px_38px_-10px_rgba(13,148,136,0.35)]"
-          }`}
-        >
-          <div className={`px-3 py-2.5 border-b flex items-center justify-between gap-2 ${dark ? "border-cyan-400/30" : "border-teal-600/25"}`}>
-            <div className="min-w-0">
-              <p className={`text-[10px] font-semibold uppercase tracking-[0.12em] font-mono ${dark ? "text-cyan-300" : "text-teal-700"}`}>
-                AR · AI Summary {selectedDevice.tag}
-              </p>
-              <p className="text-[11px] font-sans truncate opacity-75">{machine.title}</p>
-            </div>
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={onToggleExpand}
-                className={`px-2 h-6 rounded border text-[10px] font-semibold font-mono ${
-                  dark ? "border-cyan-400/40 text-cyan-200 hover:bg-cyan-400/20" : "border-teal-600/40 text-teal-800 hover:bg-teal-600/10"
-                }`}
-              >
-                ⤢ Wide
-              </button>
-              <button
-                type="button"
-                onClick={onRetryAi}
-                disabled={aiLoading}
-                className={`w-6 h-6 rounded border text-[11px] font-semibold font-mono disabled:opacity-40 ${
-                  dark ? "border-cyan-400/40 text-cyan-200 hover:bg-cyan-400/20" : "border-teal-600/40 text-teal-800 hover:bg-teal-600/10"
-                }`}
-              >
-                ↻
-              </button>
-              <button
-                type="button"
-                onClick={onCloseAr}
-                className={`w-6 h-6 rounded border text-[10px] font-semibold font-mono ${
-                  dark ? "border-cyan-400/40 text-cyan-200 hover:bg-cyan-400/20" : "border-teal-600/40 text-teal-800 hover:bg-teal-600/10"
-                }`}
-              >
-                ✕
-              </button>
-            </div>
-          </div>
-          <div className="p-3 overflow-y-auto">
-            <DeviceAiBody
-              device={selectedDevice}
-              machine={machine}
-              dark={dark}
-              aiLoading={aiLoading}
-              aiReply={aiReply}
-              aiError={aiError}
-              onRetry={onRetryAi}
-              chatHistory={chatHistory}
-              chatLoading={chatLoading}
-              onAskFollowUp={onAskFollowUp}
-              compact
+        <>
+          {isMobile && (
+            <div
+              className="fixed inset-0 z-20 bg-slate-950/35 backdrop-blur-[1px]"
+              onClick={onCloseAr}
             />
+          )}
+          <div
+            ref={arCardRef}
+            style={isMobile ? undefined : { willChange: "transform" }}
+            className={`absolute z-30 flex flex-col border backdrop-blur-md ${
+              isMobile
+                ? "inset-x-0 bottom-0 max-h-[76dvh] rounded-t-2xl ov-sheet-up"
+                : "top-0 left-0 w-[min(390px,45vw)] max-h-[calc(100%-6rem)] rounded-lg"
+            } ${
+              dark
+                ? "bg-[#061224]/96 border-cyan-400/60 text-slate-100 shadow-[0_0_28px_rgba(34,211,238,0.25)]"
+                : "bg-white/98 border-teal-600/50 text-slate-800 shadow-[0_14px_38px_-10px_rgba(13,148,136,0.35)]"
+            }`}
+          >
+            {isMobile && (
+              <div className="pt-2 pb-1 flex justify-center">
+                <span className={`w-10 h-1 rounded-full ${dark ? "bg-slate-600" : "bg-slate-300"}`} />
+              </div>
+            )}
+            <div className={`px-3.5 py-2.5 border-b flex items-center justify-between gap-2 ${dark ? "border-cyan-400/30" : "border-teal-600/25"}`}>
+              <div className="min-w-0">
+                <p className={`text-[10.5px] font-semibold uppercase tracking-[0.1em] font-mono truncate ${dark ? "text-cyan-300" : "text-teal-700"}`}>
+                  AR · AI Summary {selectedDevice.tag}
+                </p>
+                <p className="text-[11px] font-sans truncate opacity-75">{machine.title}</p>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={onToggleExpand}
+                  className={`px-2.5 h-7 rounded-md border text-[10px] font-semibold font-mono ${
+                    dark ? "border-cyan-400/40 text-cyan-200 hover:bg-cyan-400/20" : "border-teal-600/40 text-teal-800 hover:bg-teal-600/10"
+                  }`}
+                >
+                  ⤢ Wide
+                </button>
+                <button
+                  type="button"
+                  onClick={onRetryAi}
+                  disabled={aiLoading}
+                  aria-label="Muat ulang ringkasan AI"
+                  className={`w-7 h-7 rounded-md border text-[12px] font-semibold font-mono disabled:opacity-40 ${
+                    dark ? "border-cyan-400/40 text-cyan-200 hover:bg-cyan-400/20" : "border-teal-600/40 text-teal-800 hover:bg-teal-600/10"
+                  }`}
+                >
+                  ↻
+                </button>
+                <button
+                  type="button"
+                  onClick={onCloseAr}
+                  aria-label="Tutup"
+                  className={`w-7 h-7 rounded-md border text-[11px] font-semibold font-mono ${
+                    dark ? "border-cyan-400/40 text-cyan-200 hover:bg-cyan-400/20" : "border-teal-600/40 text-teal-800 hover:bg-teal-600/10"
+                  }`}
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+            <div className="p-3.5 overflow-y-auto overscroll-contain">
+              <DeviceAiBody
+                device={selectedDevice}
+                machine={machine}
+                dark={dark}
+                aiLoading={aiLoading}
+                aiReply={aiReply}
+                aiError={aiError}
+                onRetry={onRetryAi}
+                chatHistory={chatHistory}
+                chatLoading={chatLoading}
+                onAskFollowUp={onAskFollowUp}
+                compact
+              />
+            </div>
           </div>
-        </div>
+        </>
       )}
     </div>
   );
@@ -1903,7 +2091,23 @@ export default function OverviewMachinePage() {
 
   useEffect(() => { setMounted(true); }, []);
   useEffect(() => {
-    try { setDark(localStorage.getItem("hmi-theme") === "dark"); } catch {}
+    try {
+      const saved = localStorage.getItem("theme") ?? localStorage.getItem("hmi-theme");
+      setDark(saved ? saved === "dark" : document.documentElement.classList.contains("dark"));
+    } catch {}
+    const onThemeEvent = (e: Event) => {
+      const next = (e as CustomEvent<{ theme?: "light" | "dark" }>).detail?.theme;
+      if (next === "dark" || next === "light") setDark(next === "dark");
+    };
+    const onStorage = (e: StorageEvent) => {
+      if ((e.key === "theme" || e.key === "hmi-theme") && (e.newValue === "dark" || e.newValue === "light")) setDark(e.newValue === "dark");
+    };
+    window.addEventListener("themechange", onThemeEvent);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("themechange", onThemeEvent);
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
   useEffect(() => () => {
     abortRef.current?.abort();
@@ -1943,8 +2147,13 @@ export default function OverviewMachinePage() {
 
   const toggleTheme = () => {
     const next = !dark;
+    const mode = next ? "dark" : "light";
     setDark(next);
-    try { localStorage.setItem("hmi-theme", next ? "dark" : "light"); } catch {}
+    try {
+      localStorage.setItem("hmi-theme", mode);
+      localStorage.setItem("theme", mode);
+    } catch {}
+    window.dispatchEvent(new CustomEvent("themechange", { detail: { theme: mode } }));
   };
 
   const buildSnapshot = (machine: MachineSlide, d: DeviceTag) =>
@@ -2080,12 +2289,12 @@ export default function OverviewMachinePage() {
             <div className="fixed inset-0 z-[9990] bg-slate-950/60 backdrop-blur-[3px]" onClick={() => { setSelectedDevice(null); setExpanded(false); }} />
             <div
               data-theme={dark ? "dark" : "light"}
-              className={`ov fixed z-[9995] inset-2 sm:inset-6 flex flex-col border rounded-lg shadow-2xl ${
+              className={`ov fixed z-[9995] inset-2 sm:inset-6 flex flex-col border rounded-xl shadow-2xl overflow-hidden ${
                 dark ? "bg-[#07111f]/98 border-cyan-400/50 text-slate-200" : "bg-white border-slate-200 text-slate-800"
               }`}
             >
-              <div className={`px-4 sm:px-5 py-3 border-b flex items-center justify-between gap-2 ${dark ? "border-cyan-400/25" : "border-slate-200"}`}>
-                <div className="min-w-0">
+              <div className={`px-3.5 sm:px-5 py-3 border-b flex flex-wrap items-center justify-between gap-2 ${dark ? "border-cyan-400/25" : "border-slate-200"}`}>
+                <div className="min-w-0 flex-1">
                   <h3 className={`text-sm font-semibold tracking-tight truncate ${dark ? "text-cyan-300" : "text-teal-700"}`}>
                     AI Summary · <span className="font-mono">{selectedDevice.tag}</span> — {selectedDevice.name}
                   </h3>
@@ -2095,7 +2304,7 @@ export default function OverviewMachinePage() {
                   <button
                     type="button"
                     onClick={() => setExpanded(false)}
-                    className={`px-2 py-1 rounded border font-semibold ${dark ? "border-cyan-400/40 text-cyan-200 hover:bg-cyan-400/15" : "border-slate-300 text-slate-700 hover:bg-slate-50"}`}
+                    className={`px-2.5 py-1.5 rounded-md border font-semibold ${dark ? "border-cyan-400/40 text-cyan-200 hover:bg-cyan-400/15" : "border-slate-300 text-slate-700 hover:bg-slate-50"}`}
                   >
                     ⤡ AR
                   </button>
@@ -2103,20 +2312,20 @@ export default function OverviewMachinePage() {
                     type="button"
                     onClick={() => runAiSummary(activeMachine, selectedDevice)}
                     disabled={aiLoading}
-                    className={`px-2 py-1 rounded border font-semibold disabled:opacity-40 ${dark ? "border-cyan-400/40 text-cyan-200 hover:bg-cyan-400/15" : "border-slate-300 text-slate-700 hover:bg-slate-50"}`}
+                    className={`px-2.5 py-1.5 rounded-md border font-semibold disabled:opacity-40 ${dark ? "border-cyan-400/40 text-cyan-200 hover:bg-cyan-400/15" : "border-slate-300 text-slate-700 hover:bg-slate-50"}`}
                   >
                     ↻
                   </button>
                   <button
                     type="button"
                     onClick={() => { setSelectedDevice(null); setExpanded(false); }}
-                    className={`px-2 py-1 rounded border font-semibold ${dark ? "border-cyan-400/40 text-cyan-200 hover:bg-cyan-400/15" : "border-slate-300 text-slate-700 hover:bg-slate-50"}`}
+                    className={`px-2.5 py-1.5 rounded-md border font-semibold ${dark ? "border-cyan-400/40 text-cyan-200 hover:bg-cyan-400/15" : "border-slate-300 text-slate-700 hover:bg-slate-50"}`}
                   >
                     ✕
                   </button>
                 </div>
               </div>
-              <div className="p-3 sm:p-5 overflow-y-auto flex-1">
+              <div className="p-3.5 sm:p-5 overflow-y-auto overscroll-contain flex-1">
                 <DeviceAiBody
                   device={selectedDevice}
                   machine={activeMachine}
@@ -2137,7 +2346,7 @@ export default function OverviewMachinePage() {
       : null;
 
   return (
-    <div data-theme={dark ? "dark" : "light"} className="ov relative w-full h-[calc(100dvh-4rem)] min-h-[460px] overflow-hidden font-sans antialiased">
+    <div data-theme={dark ? "dark" : "light"} className="ov relative w-full h-[calc(100dvh-4rem)] min-h-[500px] overflow-hidden font-sans antialiased">
       <style dangerouslySetInnerHTML={{ __html: CSS }} />
       {fullWideModal}
 

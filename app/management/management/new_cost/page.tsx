@@ -466,7 +466,7 @@ export default function CostAnalysisDashboardPage() {
 
   // ================= RENDER =================
   return (
-    <div className="min-h-screen bg-slate-50 p-4 text-slate-800 md:p-6">
+    <div className="min-h-screen bg-slate-50 dark:bg-transparent p-3 sm:p-4 text-slate-800 dark:text-slate-100 md:p-6 overflow-x-clip">
       {/* HEADER */}
       <header className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div>

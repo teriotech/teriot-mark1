@@ -218,7 +218,7 @@ function step(prev: Sim): Sim {
   const machines = prev.machines.map((m) => {
     const n: Machine = { ...m };
     const label = machineLabel(m);
-    const margin = m.limit - m.baseTemp;
+    const margin = Math.max(1, m.limit - m.baseTemp);
 
     if (m.status === "running") {
       if (m.temp > m.limit + 8 && Math.random() < 0.18) {
@@ -670,14 +670,14 @@ const writeStorage = (key: string, value: string) => {
 
 const visualStatus = (m: Machine): VisualStatus => (isHot(m) ? "overheat" : m.status);
 
-const BTN = "inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[11px] font-bold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:cursor-not-allowed disabled:opacity-40";
+const BTN = "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 sm:px-3 text-[10px] sm:text-[11px] font-bold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:cursor-not-allowed disabled:opacity-40";
 const LABEL = "text-[9px] font-extrabold uppercase tracking-wide";
 
 function Card({ title, right, children, className = "", bodyClassName = "" }: { title: string; right?: React.ReactNode; children: React.ReactNode; className?: string; bodyClassName?: string }) {
   const t = useTheme();
   return (
     <section className={`flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border ${t.card} ${className}`}>
-      <div className={`flex min-h-[34px] flex-none items-center justify-between gap-2 border-b px-3 py-1.5 ${t.cardHead}`}>
+      <div className={`flex min-h-[34px] flex-none flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 ${t.cardHead}`}>
         <h3 className={`truncate text-xs font-extrabold ${t.title}`} title={title}>{title}</h3>
         {right}
       </div>
@@ -689,14 +689,14 @@ function Card({ title, right, children, className = "", bodyClassName = "" }: { 
 function Segmented<V extends string>({ label, value, options, onChange }: { label: string; value: V; options: { value: V; label: string; icon?: React.ReactNode }[]; onChange: (v: V) => void }) {
   const t = useTheme();
   return (
-    <div className={`inline-flex items-center rounded-lg p-0.5 ${t.segWrap}`} role="group" aria-label={label}>
+    <div className={`inline-flex max-w-full items-center overflow-x-auto rounded-lg p-0.5 ${t.segWrap}`} role="group" aria-label={label}>
       {options.map((o) => (
         <button
           key={o.value}
           type="button"
           aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
-          className={`inline-flex h-6 items-center gap-1 rounded-md px-2 text-[10px] font-bold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${value === o.value ? t.segOn : t.segOff}`}
+          className={`inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[10px] font-bold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${value === o.value ? t.segOn : t.segOff}`}
         >
           {o.icon}
           {o.label}
@@ -824,7 +824,7 @@ function AiRich({ text }: { text: string }) {
                   return (
                     <div key={bi} className="flex items-start gap-2 sm:ml-[108px]">
                       <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-black text-white ${th.dot}`}>{b.n}</span>
-                      <span className="flex-1">
+                      <span className="min-w-0 flex-1 break-words">
                         <RichInline text={b.text} />
                       </span>
                     </div>
@@ -832,9 +832,9 @@ function AiRich({ text }: { text: string }) {
                 }
                 if (b.kind === "sub") {
                   return (
-                    <div key={bi} className="ml-5 flex gap-2">
+                    <div key={bi} className="ml-4 flex gap-2 sm:ml-5">
                       <span className={`shrink-0 ${t.muted}`}>–</span>
-                      <span>
+                      <span className="min-w-0 flex-1 break-words">
                         <RichInline text={b.text} />
                       </span>
                     </div>
@@ -846,7 +846,7 @@ function AiRich({ text }: { text: string }) {
                     return (
                       <div key={bi} className="flex flex-col sm:flex-row sm:gap-3">
                         <span className={`shrink-0 pt-0.5 sm:w-24 ${LABEL} ${th.head}`}>{lab[1]}</span>
-                        <span className="flex-1">
+                        <span className="min-w-0 flex-1 break-words">
                           <RichInline text={lab[2]} />
                         </span>
                       </div>
@@ -855,14 +855,14 @@ function AiRich({ text }: { text: string }) {
                   return (
                     <div key={bi} className="flex gap-2">
                       <span className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${th.dot}`} />
-                      <span className="flex-1">
+                      <span className="min-w-0 flex-1 break-words">
                         <RichInline text={b.text} />
                       </span>
                     </div>
                   );
                 }
                 return (
-                  <p key={bi}>
+                  <p key={bi} className="break-words">
                     <RichInline text={b.text} />
                   </p>
                 );
@@ -880,10 +880,10 @@ function WeeklyChart({ labels, values, plan, liveIndex }: { labels: string[]; va
   const W = 520;
   const H = 210;
   const padX = 8;
-  const top = 22;
+  const top = 30;
   const bottom = 22;
   const innerH = H - top - bottom;
-  const max = Math.max(plan * 1.15, ...values);
+  const max = Math.max(plan * 1.2, ...values, 1);
   const slot = (W - padX * 2) / values.length;
   const barW = slot * 0.56;
   const y = (v: number) => top + innerH - (v / max) * innerH;
@@ -900,8 +900,8 @@ function WeeklyChart({ labels, values, plan, liveIndex }: { labels: string[]; va
         return (
           <g key={i}>
             <title>{`${labels[i]}: ${n0(v)} pcs`}</title>
-            <rect x={x} y={y(v)} width={barW} height={top + innerH - y(v)} rx="3" fill={live ? c.barLive : c.bar} className={live ? "animate-pulse" : ""} />
-            <text x={x + barW / 2} y={y(v) - 5} textAnchor="middle" fontSize="10" fill={c.value} fontWeight="800">
+            <rect x={x} y={y(v)} width={barW} height={Math.max(0, top + innerH - y(v))} rx="3" fill={live ? c.barLive : c.bar} className={live ? "animate-pulse" : ""} />
+            <text x={x + barW / 2} y={Math.max(top - 6, y(v) - 5)} textAnchor="middle" fontSize="10" fill={c.value} fontWeight="800">
               {(v / 1000).toFixed(1)}k
             </text>
             <text x={x + barW / 2} y={H - 6} textAnchor="middle" fontSize="10" fill={live ? c.axisLive : c.axis} fontWeight={live ? "800" : "600"}>
@@ -911,7 +911,7 @@ function WeeklyChart({ labels, values, plan, liveIndex }: { labels: string[]; va
         );
       })}
       <line x1={padX} x2={W - padX} y1={planY} y2={planY} stroke={c.plan} strokeWidth="1.2" strokeDasharray="5 4" />
-      <text x={padX} y={11} fontSize="10" fill={c.planText} fontWeight="800">
+      <text x={padX} y={12} fontSize="10" fill={c.planText} fontWeight="800">
         - - DAILY PLAN {(plan / 1000).toFixed(1)}k
       </text>
     </svg>
@@ -923,11 +923,12 @@ function ThroughputChart({ data, nominal }: { data: number[]; nominal: number })
   const W = 400;
   const H = 210;
   const pad = 6;
-  const top = 26;
+  const top = 28;
   const bottom = 8;
   const innerH = H - top - bottom;
-  const max = Math.max(nominal * 1.25, ...data);
-  const x = (i: number) => pad + (i / (data.length - 1)) * (W - pad * 2);
+  const max = Math.max(nominal * 1.25, ...data, 1);
+  const denom = Math.max(1, data.length - 1);
+  const x = (i: number) => pad + (i / denom) * (W - pad * 2);
   const y = (v: number) => top + innerH - (v / max) * innerH;
   const line = data.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
   const area = `${pad},${top + innerH} ${line} ${W - pad},${top + innerH}`;
@@ -972,7 +973,7 @@ function GuideBubble({ step, arrow, className = "", nextLabel, nextDisabled, onN
   const t = useTheme();
   const copy = GUIDE_TEXT[step];
   return (
-    <div role="status" className={`z-[90] rounded-xl border p-3 text-left shadow-2xl ring-1 ${t.box} ${t.ring} ${className}`}>
+    <div role="status" className={`z-[95] rounded-xl border p-3 text-left shadow-2xl ring-1 ${t.box} ${t.ring} ${className}`}>
       <div className="flex items-center gap-2">
         <LineIcon d={ICON[arrow]} className={`h-4 w-4 animate-bounce ${t.link}`} />
         <span className={`rounded-full border px-1.5 py-0.5 text-[9px] font-extrabold ${t.tone.info}`}>Step {step} / 3</span>
@@ -984,7 +985,7 @@ function GuideBubble({ step, arrow, className = "", nextLabel, nextDisabled, onN
       </div>
       <p className={`mt-2 text-xs font-extrabold ${t.strong}`}>{copy.title}</p>
       <p className={`mt-0.5 text-[10px] font-medium leading-relaxed ${t.label}`}>{copy.hint}</p>
-      <div className="mt-2 flex items-center gap-1.5">
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
         <button type="button" onClick={onSkip} className={`mr-auto text-[10px] font-bold hover:underline ${t.muted}`}>
           Lewati
         </button>
@@ -1017,19 +1018,70 @@ export default function DashboardPage() {
   const [copied, setCopied] = useState(false);
   const [mode, setMode] = useState<ThemeMode>("light");
   const [guide, setGuide] = useState<GuideStep>(0);
+  const [guideAlign, setGuideAlign] = useState<{ right: boolean; above: boolean }>({ right: true, above: false });
   const reqRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const aiBtnRef = useRef<HTMLDivElement | null>(null);
   const t = THEMES[mode];
 
   useEffect(() => {
-    const saved = readStorage(THEME_KEY);
+    const saved = readStorage("theme") ?? readStorage(THEME_KEY);
     if (saved === "light" || saved === "dark") setMode(saved);
+    else setMode(document.documentElement.classList.contains("dark") ? "dark" : "light");
     if (!readStorage(GUIDE_KEY)) setGuide(1);
+    const onThemeEvent = (e: Event) => {
+      const next = (e as CustomEvent<{ theme?: ThemeMode }>).detail?.theme;
+      if (next === "light" || next === "dark") setMode(next);
+    };
+    const onStorage = (e: StorageEvent) => {
+      if ((e.key === "theme" || e.key === THEME_KEY) && (e.newValue === "light" || e.newValue === "dark")) {
+        setMode(e.newValue);
+      }
+    };
+    window.addEventListener("themechange", onThemeEvent);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("themechange", onThemeEvent);
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
+
+  useEffect(() => {
+    if (guide !== 1) return;
+    const updateAlign = () => {
+      const el = aiBtnRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const bubbleWidth = 288;
+      const bubbleHeight = 160;
+      const margin = 12;
+      const right = rect.right >= bubbleWidth + margin;
+      const above = rect.bottom + bubbleHeight + margin > window.innerHeight && rect.top > bubbleHeight + margin;
+      setGuideAlign({ right, above });
+    };
+    updateAlign();
+    window.addEventListener("scroll", updateAlign, true);
+    window.addEventListener("resize", updateAlign);
+    const timer = window.setTimeout(updateAlign, 350);
+    return () => {
+      window.removeEventListener("scroll", updateAlign, true);
+      window.removeEventListener("resize", updateAlign);
+      window.clearTimeout(timer);
+    };
+  }, [guide]);
+
+  useEffect(() => {
+    if (guide === 1 && aiBtnRef.current) {
+      aiBtnRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [guide]);
 
   const changeMode = (next: ThemeMode) => {
     setMode(next);
     writeStorage(THEME_KEY, next);
+    writeStorage("theme", next);
+    window.dispatchEvent(new CustomEvent("themechange", { detail: { theme: next } }));
   };
 
   const finishGuide = useCallback(() => {
@@ -1054,7 +1106,10 @@ export default function DashboardPage() {
   }, [live]);
 
   useEffect(() => {
-    return () => abortRef.current?.abort();
+    return () => {
+      abortRef.current?.abort();
+      if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    };
   }, []);
 
   const metrics = useMemo(() => computeMetrics(sim.machines), [sim.machines]);
@@ -1087,7 +1142,7 @@ export default function DashboardPage() {
     if (!cands.length) return;
     const i = cands[Math.floor(Math.random() * cands.length)];
     const m = cur.machines[i];
-    const temp = m.limit + (m.limit - m.baseTemp) * 0.55;
+    const temp = m.limit + Math.max(1, m.limit - m.baseTemp) * 0.55;
     const machines = [...cur.machines];
     machines[i] = { ...m, temp };
     const alert: AlertItem = {
@@ -1105,6 +1160,10 @@ export default function DashboardPage() {
   const closeAi = useCallback(() => {
     reqRef.current++;
     abortRef.current?.abort();
+    if (timeoutRef.current) {
+      clearTimeout(timeoutRef.current);
+      timeoutRef.current = null;
+    }
     setAi((p) => ({ ...p, open: false, loading: false }));
     if (guide === 3) finishGuide();
     else if (guide === 2) setGuide(1);
@@ -1136,9 +1195,10 @@ export default function DashboardPage() {
 
     const reqId = ++reqRef.current;
     abortRef.current?.abort();
+    if (timeoutRef.current) clearTimeout(timeoutRef.current);
     const controller = new AbortController();
     abortRef.current = controller;
-    const timeout = setTimeout(() => controller.abort(), 45000);
+    timeoutRef.current = setTimeout(() => controller.abort(), 45000);
 
     setCopied(false);
     setGuide((g) => (g === 1 ? 2 : g));
@@ -1177,7 +1237,7 @@ export default function DashboardPage() {
       const data = (await res.json().catch(() => ({}))) as { reply?: string; error?: string };
       if (reqId !== reqRef.current) return;
       if (!res.ok || data.error || !data.reply) throw new Error(data.error || `HTTP ${res.status}`);
-      setAi((p) => ({ ...p, loading: false, text: data.reply as string, source: "ai", note: `Generated by Terra AI` }));
+      setAi((p) => ({ ...p, loading: false, text: data.reply as string, source: "ai", note: "Generated by Terra AI" }));
     } catch (err) {
       if (reqId !== reqRef.current) return;
       const reason = err instanceof Error ? err.message : "unknown error";
@@ -1189,7 +1249,10 @@ export default function DashboardPage() {
         note: `AI server unavailable (${reason}). Showing locally generated summary.`,
       }));
     } finally {
-      clearTimeout(timeout);
+      if (timeoutRef.current) {
+        clearTimeout(timeoutRef.current);
+        timeoutRef.current = null;
+      }
     }
   }, []);
 
@@ -1227,12 +1290,12 @@ export default function DashboardPage() {
   return (
     <ThemeContext.Provider value={t}>
       <style dangerouslySetInnerHTML={{ __html: GLOBAL_CSS }} />
-      <div className={`pm-root flex min-h-screen w-full min-w-0 flex-col gap-3 p-3 font-sans text-sm antialiased transition-colors xl:h-screen xl:min-h-[620px] xl:overflow-hidden ${t.root}`}>
+      <div className={`pm-root flex min-h-[100dvh] w-full min-w-0 flex-col gap-2.5 p-2.5 font-sans text-sm antialiased transition-colors sm:gap-3 sm:p-3 xl:h-[100dvh] xl:min-h-[620px] xl:overflow-hidden ${t.root}`}>
         {guide === 1 && <div className="fixed inset-0 z-[88] bg-slate-950/60" aria-hidden="true" />}
 
-        <header className={`flex flex-none flex-col justify-between gap-2 rounded-xl border px-3 py-2 lg:flex-row lg:items-center ${t.header}`}>
+        <header className={`sticky top-16 flex flex-none flex-col justify-between gap-2 rounded-xl border px-3 py-2 backdrop-blur-md lg:flex-row lg:items-center xl:static xl:backdrop-blur-none ${guide === 1 ? "z-[89]" : "z-30"} ${t.header}`}>
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <h2 className={`text-sm font-black uppercase tracking-tight ${t.strong}`}>Production Monitoring</h2>
               <span role="status" className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[9px] font-extrabold ${live ? t.tone.good : t.tone.plain}`}>
                 <span className={`h-1.5 w-1.5 rounded-full ${live ? "animate-pulse bg-emerald-500" : "bg-slate-400"}`} />
@@ -1245,7 +1308,7 @@ export default function DashboardPage() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <Segmented
               label="Theme"
               value={mode}
@@ -1264,16 +1327,23 @@ export default function DashboardPage() {
             <button type="button" onClick={injectFault} className={`${BTN} ${t.btnWarn}`} title="Memicu lonjakan suhu pada satu mesin acak untuk menguji alert dan AI Summary">
               Simulate Fault
             </button>
-            <div className={`relative ${guide === 1 ? "z-[89]" : ""}`}>
-              <button type="button" onClick={generateSummary} className={`${BTN} border-transparent ${t.cta}`}>
+            <div ref={aiBtnRef} className={`relative ${guide === 1 ? "z-[92]" : ""}`}>
+              <button type="button" onClick={generateSummary} className={`${BTN} relative z-[91] border-transparent ${t.cta}`}>
                 <SparkIcon />
                 AI Summary
               </button>
+              {guide === 1 && <GuideRing />}
               {guide === 1 && (
-                <>
-                  <GuideRing />
-                  <GuideBubble step={1} arrow="up" onSkip={finishGuide} className="fixed inset-x-3 bottom-3 sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-0 sm:top-full sm:mt-3 sm:w-72" />
-                </>
+                <GuideBubble
+                  step={1}
+                  arrow={guideAlign.above ? "down" : "up"}
+                  onSkip={finishGuide}
+                  className={`fixed inset-x-3 bottom-3 sm:absolute sm:inset-x-auto sm:w-72 sm:max-w-[calc(100vw-24px)] ${
+                    guideAlign.right ? "sm:right-0 sm:left-auto" : "sm:left-0 sm:right-auto"
+                  } ${
+                    guideAlign.above ? "sm:bottom-full sm:top-auto sm:mb-3" : "sm:top-full sm:bottom-auto sm:mt-3"
+                  }`}
+                />
               )}
             </div>
           </div>
@@ -1292,9 +1362,9 @@ export default function DashboardPage() {
           ))}
         </div>
 
-        <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-12 xl:grid-rows-2">
+        <main className="grid min-h-0 flex-1 grid-cols-1 gap-2.5 sm:gap-3 lg:grid-cols-12 xl:grid-rows-2">
           <Card
-            className="h-64 lg:col-span-6 xl:col-span-5 xl:h-auto"
+            className="h-56 sm:h-64 lg:col-span-6 xl:col-span-5 xl:h-auto"
             title="Production Output (Weekly)"
             right={
               <Segmented
@@ -1311,12 +1381,12 @@ export default function DashboardPage() {
             <WeeklyChart labels={range === "This Week" ? dayLabels.thisWeek : dayLabels.lastWeek} values={weeklyValues} plan={metrics.plan} liveIndex={range === "This Week" ? 6 : -1} />
           </Card>
 
-          <Card className="h-64 lg:col-span-6 xl:col-span-4 xl:h-auto" title="Live Throughput" right={<span className={`text-[9px] font-medium ${t.muted}`}>update tiap {TICK_MS / 1000} detik</span>}>
+          <Card className="h-56 sm:h-64 lg:col-span-6 xl:col-span-4 xl:h-auto" title="Live Throughput" right={<span className={`text-[9px] font-medium ${t.muted}`}>update tiap {TICK_MS / 1000} detik</span>}>
             <ThroughputChart data={sim.history} nominal={nominalRate} />
           </Card>
 
           <Card
-            className="h-64 lg:col-span-12 xl:col-span-3 xl:h-auto"
+            className="h-60 sm:h-64 lg:col-span-12 xl:col-span-3 xl:h-auto"
             title="Recent Alerts"
             bodyClassName="custom-scrollbar space-y-1.5 overflow-y-auto"
             right={
@@ -1330,7 +1400,7 @@ export default function DashboardPage() {
                 <span className={`mt-px flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full text-[9px] font-black text-white ${alertTone[alert.type].dot}`} title={alert.type}>
                   {alertTone[alert.type].icon}
                 </span>
-                <p className={`min-w-0 flex-1 text-[10px] font-semibold leading-snug ${t.body}`}>{alert.msg}</p>
+                <p className={`min-w-0 flex-1 break-words text-[10px] font-semibold leading-snug ${t.body}`}>{alert.msg}</p>
                 <span className={`shrink-0 text-[9px] tabular-nums ${t.muted}`}>{alert.time}</span>
               </div>
             ))}
@@ -1347,7 +1417,7 @@ export default function DashboardPage() {
               </thead>
               <tbody className={t.body}>
                 {metrics.lines.map((l) => {
-                  const pct = l.output / l.plan;
+                  const pct = l.plan > 0 ? l.output / l.plan : 0;
                   const ng = l.output ? l.reject / l.output : 0;
                   const cell = `whitespace-nowrap border-b px-2.5 py-1 ${t.divider}`;
                   return (
@@ -1378,7 +1448,7 @@ export default function DashboardPage() {
             </table>
           </Card>
 
-          <Card className="lg:col-span-8 xl:col-span-4" title="Machine Floor Map (IoT)" bodyClassName="custom-scrollbar flex flex-col gap-1 overflow-auto !py-1.5">
+          <Card className="lg:col-span-8 xl:col-span-4" title="Machine Floor Map (IoT)" bodyClassName="custom-scrollbar flex flex-col gap-1.5 overflow-auto !py-2">
             <div className={`flex flex-wrap gap-x-2.5 gap-y-1 text-[9px] font-bold ${t.label}`}>
               {(["running", "idle", "down", "maintenance", "overheat"] as VisualStatus[]).map((s) => (
                 <span key={s} className="inline-flex items-center gap-1">
@@ -1405,7 +1475,7 @@ export default function DashboardPage() {
                           title={info}
                           aria-label={info}
                           aria-pressed={selectedId === m.id}
-                          className={`h-7 w-7 rounded-md border text-center leading-none transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${s.tile} ${selectedId === m.id ? `ring-2 ${t.ring}` : ""}`}
+                          className={`h-8 w-8 rounded-md border text-center leading-none transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 sm:h-7 sm:w-7 ${s.tile} ${selectedId === m.id ? `ring-2 ${t.ring}` : ""}`}
                         >
                           <span className="block text-[9px] font-extrabold tabular-nums">{no}</span>
                           <span className="block text-[8px] font-black" aria-hidden="true">{s.icon}</span>
@@ -1454,26 +1524,26 @@ export default function DashboardPage() {
         </main>
 
         {ai.open && (
-          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-sm" onClick={guide ? undefined : closeAi} role="presentation">
-            <div role="dialog" aria-modal="true" aria-labelledby="ai-summary-title" className={`flex max-h-[92vh] w-full max-w-2xl flex-col rounded-xl border shadow-2xl ${t.modal}`} onClick={(e) => e.stopPropagation()}>
-              <div className={`flex flex-none items-center justify-between gap-3 rounded-t-xl border-b px-4 py-2 ${t.modalHead}`}>
-                <div className="flex min-w-0 items-center gap-2.5">
+          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/70 p-2 backdrop-blur-sm sm:p-3" onClick={guide ? undefined : closeAi} role="presentation">
+            <div role="dialog" aria-modal="true" aria-labelledby="ai-summary-title" className={`flex max-h-[calc(100dvh-1rem)] w-full max-w-2xl flex-col rounded-xl border shadow-2xl sm:max-h-[92dvh] ${t.modal}`} onClick={(e) => e.stopPropagation()}>
+              <div className={`flex flex-none items-center justify-between gap-2 rounded-t-xl border-b px-3 py-2 sm:gap-3 sm:px-4 ${t.modalHead}`}>
+                <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
                   <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${t.ctaIcon}`}>
                     <SparkIcon className="h-4 w-4" />
                   </div>
                   <div className="min-w-0">
-                    <h3 id="ai-summary-title" className={`text-sm font-black tracking-tight ${t.strong}`}>Production Key Points</h3>
-                    <p className={`text-[10px] font-medium tabular-nums ${t.label}`}>Snapshot IoT · {ai.stamp}</p>
+                    <h3 id="ai-summary-title" className={`truncate text-xs font-black tracking-tight sm:text-sm ${t.strong}`}>Production Key Points</h3>
+                    <p className={`truncate text-[10px] font-medium tabular-nums ${t.label}`}>Snapshot IoT · {ai.stamp}</p>
                   </div>
                 </div>
-                <button type="button" onClick={closeAi} aria-label="Close" title="Tutup (Esc)" className={`flex h-7 w-7 items-center justify-center rounded-md border ${t.btnGhost}`}>
+                <button type="button" onClick={closeAi} aria-label="Close" title="Tutup (Esc)" className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md border ${t.btnGhost}`}>
                   <LineIcon d={ICON.close} />
                 </button>
               </div>
 
-              <div className="flex flex-none flex-wrap gap-1.5 px-4 pt-3">
+              <div className="custom-scrollbar flex flex-none gap-1.5 overflow-x-auto px-3 pt-2.5 sm:flex-wrap sm:overflow-visible sm:px-4 sm:pt-3">
                 {ai.chips.map((c) => (
-                  <span key={c.label} className={`rounded-lg border px-2 py-1 text-[10px] ${t.box}`}>
+                  <span key={c.label} className={`shrink-0 whitespace-nowrap rounded-lg border px-2 py-1 text-[10px] ${t.box}`}>
                     <span className={`${LABEL} ${t.muted}`}>{c.label}</span> <strong className={`font-extrabold tabular-nums ${t.strong}`}>{c.value}</strong>
                   </span>
                 ))}
@@ -1487,17 +1557,17 @@ export default function DashboardPage() {
                   onNext={() => setGuide(3)}
                   nextLabel={ai.loading ? "Menunggu..." : "Lanjut"}
                   nextDisabled={ai.loading}
-                  className="mx-4 mt-3 flex-none"
+                  className="mx-3 mt-2.5 flex-none sm:mx-4 sm:mt-3"
                 />
               )}
 
-              <div className="relative m-3 flex min-h-0 flex-1 flex-col">
+              <div className="relative m-2.5 flex min-h-0 flex-1 flex-col sm:m-3">
                 {guide === 2 && <GuideRing />}
-                <div className="custom-scrollbar min-h-[120px] flex-1 overflow-y-auto p-1">
+                <div className="custom-scrollbar min-h-[110px] flex-1 overflow-y-auto p-1 sm:min-h-[120px]">
                   {ai.loading ? (
                     <div className="space-y-2" aria-live="polite">
                       <p className={`flex items-center gap-2 ${LABEL} ${t.link}`}>
-                        <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-blue-500 border-t-transparent" />
+                        <span className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-blue-500 border-t-transparent" />
                         Menganalisis telemetri {metrics.total} mesin…
                       </p>
                       {[92, 80, 86, 64, 74].map((w, i) => (
@@ -1507,15 +1577,15 @@ export default function DashboardPage() {
                   ) : (
                     <>
                       <AiRich text={ai.text} />
-                      {ai.source && <p className={`mt-2 rounded-md border px-2.5 py-1.5 text-[10px] font-bold ${ai.source === "ai" ? t.tone.good : t.tone.warn}`}>{ai.note}</p>}
+                      {ai.source && <p className={`mt-2 break-words rounded-md border px-2.5 py-1.5 text-[10px] font-bold ${ai.source === "ai" ? t.tone.good : t.tone.warn}`}>{ai.note}</p>}
                     </>
                   )}
                 </div>
               </div>
 
-              <div className={`relative flex flex-none items-center justify-between gap-2 rounded-b-xl border-t px-4 py-2.5 ${t.modalHead}`}>
+              <div className={`relative flex flex-none flex-wrap items-center justify-between gap-2 rounded-b-xl border-t px-3 py-2 sm:px-4 sm:py-2.5 ${t.modalHead}`}>
                 <p className={`hidden text-[10px] font-medium sm:block ${t.muted}`}>Data berasal dari simulasi telemetri · tekan Esc untuk menutup</p>
-                <div className="ml-auto flex items-center gap-2">
+                <div className="ml-auto flex flex-wrap items-center gap-1.5 sm:gap-2">
                   <button type="button" onClick={copySummary} disabled={ai.loading || !ai.text} className={`${BTN} ${t.btnGhost}`}>
                     {copied ? "Copied" : "Copy"}
                   </button>
@@ -1523,13 +1593,21 @@ export default function DashboardPage() {
                     Regenerate
                   </button>
                   <div className="relative">
-                    <button type="button" onClick={closeAi} className={`${BTN} ${t.btnDark}`}>
+                    <button type="button" onClick={closeAi} className={`${BTN} relative z-[91] ${t.btnDark}`}>
                       Close
                     </button>
                     {guide === 3 && <GuideRing />}
                   </div>
                 </div>
-                {guide === 3 && <GuideBubble step={3} arrow="down" onSkip={finishGuide} onBack={() => setGuide(2)} className="absolute bottom-full right-3 mb-2 w-72" />}
+                {guide === 3 && (
+                  <GuideBubble
+                    step={3}
+                    arrow="down"
+                    onSkip={finishGuide}
+                    onBack={() => setGuide(2)}
+                    className="absolute inset-x-2 bottom-full mb-2 max-w-[calc(100vw-2rem)] sm:inset-x-auto sm:right-3 sm:w-72"
+                  />
+                )}
               </div>
             </div>
           </div>

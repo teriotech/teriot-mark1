@@ -1637,19 +1637,37 @@ export default function DashboardPage() {
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem("press-theme");
-      setDark(saved === "dark");
+      const saved = localStorage.getItem("theme") ?? localStorage.getItem("press-theme");
+      setDark(saved ? saved === "dark" : document.documentElement.classList.contains("dark"));
     } catch {
       setDark(false);
     }
+    const onThemeEvent = (e: Event) => {
+      const next = (e as CustomEvent<{ theme?: "light" | "dark" }>).detail?.theme;
+      if (next === "dark" || next === "light") setDark(next === "dark");
+    };
+    const onStorage = (e: StorageEvent) => {
+      if ((e.key === "theme" || e.key === "press-theme") && (e.newValue === "dark" || e.newValue === "light")) {
+        setDark(e.newValue === "dark");
+      }
+    };
+    window.addEventListener("themechange", onThemeEvent);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("themechange", onThemeEvent);
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
 
   const toggleTheme = () => {
     const next = !dark;
+    const mode = next ? "dark" : "light";
     setDark(next);
     try {
-      localStorage.setItem("press-theme", next ? "dark" : "light");
+      localStorage.setItem("press-theme", mode);
+      localStorage.setItem("theme", mode);
     } catch {}
+    window.dispatchEvent(new CustomEvent("themechange", { detail: { theme: mode } }));
   };
 
   useEffect(() => {

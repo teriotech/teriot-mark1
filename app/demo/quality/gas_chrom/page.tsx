@@ -935,12 +935,28 @@ export default function GasChromatographyPage() {
 
   useEffect(() => { setMounted(true); }, []);
   useEffect(() => {
-    try { setDark(localStorage.getItem("hmi-theme") === "dark"); } catch {}
+    try {
+      const saved = localStorage.getItem("theme") ?? localStorage.getItem("hmi-theme");
+      setDark(saved ? saved === "dark" : document.documentElement.classList.contains("dark"));
+    } catch {}
     try {
       if (!localStorage.getItem(GUIDE_STORAGE_KEY)) setGuideStep(0);
     } catch {
       setGuideStep(0);
     }
+    const onThemeEvent = (e: Event) => {
+      const next = (e as CustomEvent<{ theme?: "light" | "dark" }>).detail?.theme;
+      if (next === "dark" || next === "light") setDark(next === "dark");
+    };
+    const onStorage = (e: StorageEvent) => {
+      if ((e.key === "theme" || e.key === "hmi-theme") && (e.newValue === "dark" || e.newValue === "light")) setDark(e.newValue === "dark");
+    };
+    window.addEventListener("themechange", onThemeEvent);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("themechange", onThemeEvent);
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
   useEffect(() => () => abortRef.current?.abort(), []);
 
@@ -983,8 +999,13 @@ export default function GasChromatographyPage() {
   };
 
   const toggleTheme = () => {
+    const mode = dark ? "light" : "dark";
     setDark(!dark);
-    try { localStorage.setItem("hmi-theme", dark ? "light" : "dark"); } catch {}
+    try {
+      localStorage.setItem("hmi-theme", mode);
+      localStorage.setItem("theme", mode);
+    } catch {}
+    window.dispatchEvent(new CustomEvent("themechange", { detail: { theme: mode } }));
   };
 
   const tick = useCallback(() => {
