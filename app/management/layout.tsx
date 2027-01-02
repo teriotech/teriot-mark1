@@ -125,7 +125,19 @@ const ADMIN_ONLY_MENUS = ["User"];
 const INTRO_DURATION = 12000;
 const TRANSLATE_BATCH_CHARS = 3200;
 const TRANSLATE_CACHE_PREFIX = "tx_cache_v1_";
-const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "CODE", "PRE", "SVG", "PATH", "TEXTAREA", "INPUT", "SELECT", "OPTION"]);
+const SKIP_TAGS = new Set([
+  "SCRIPT",
+  "STYLE",
+  "NOSCRIPT",
+  "CODE",
+  "PRE",
+  "SVG",
+  "PATH",
+  "TEXTAREA",
+  "INPUT",
+  "SELECT",
+  "OPTION",
+]);
 
 const THEME_BOOT_SCRIPT =
   "try{var t=localStorage.getItem('theme');var d=t!=='light';var m=d?'dark':'light';document.documentElement.classList.toggle('dark',d);document.documentElement.classList.toggle('light',!d);document.documentElement.setAttribute('data-theme',m);document.documentElement.style.colorScheme=m;['theme','ui-theme','pm-theme','hmi-theme','press-theme'].forEach(function(k){try{localStorage.setItem(k,m)}catch(e){}})}catch(e){document.documentElement.classList.add('dark')}";
@@ -236,13 +248,6 @@ const buildDirectWhatsAppUrl = () => {
     "Mohon informasi lebih lanjut. Terima kasih.",
   ].join("\n");
   return `https://wa.me/${WHATSAPP_TARGET}?text=${encodeURIComponent(template)}`;
-};
-
-const getBodyZoom = () => {
-  const raw = getComputedStyle(document.body).zoom;
-  const value = parseFloat(raw);
-  if (!value || Number.isNaN(value)) return 1;
-  return raw.includes("%") ? value / 100 : value;
 };
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
@@ -596,7 +601,7 @@ const applyTheme = (mode: ThemeMode) => {
 };
 
 const inputClass =
-  "w-full rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 transition-all dark:border-slate-700 dark:bg-slate-900/70 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-900 dark:focus:border-cyan-400 dark:focus:ring-cyan-400/15";
+  "w-full rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-2.5 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 transition-all dark:border-slate-700 dark:bg-slate-900/70 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-900 dark:focus:border-cyan-400 dark:focus:ring-cyan-400/15";
 
 const labelClass =
   "font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider text-[11px]";
@@ -634,15 +639,15 @@ const ThemeToggle = ({ theme, onToggle }: { theme: ThemeMode; onToggle: () => vo
     aria-label={theme === "dark" ? "Aktifkan mode terang" : "Aktifkan mode gelap"}
     title={theme === "dark" ? "Mode terang" : "Mode gelap"}
     onClick={onToggle}
-    className="relative h-9 w-[4.5rem] shrink-0 rounded-full border border-slate-200 bg-slate-100 transition-colors hover:border-indigo-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 dark:border-cyan-400/30 dark:bg-slate-800/80 dark:hover:border-cyan-300"
+    className="relative h-9 w-[4rem] sm:w-[4.5rem] shrink-0 rounded-full border border-slate-200 bg-slate-100/90 backdrop-blur-sm transition-colors hover:border-indigo-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 dark:border-cyan-400/30 dark:bg-slate-800/80 dark:hover:border-cyan-300"
   >
     <span
       className={`absolute top-1 h-7 w-7 rounded-full bg-white shadow ring-1 ring-slate-200 transition-all duration-300 ease-out dark:bg-slate-950 dark:ring-cyan-400/40 dark:shadow-[0_0_12px_rgba(34,211,238,0.35)] ${
-        theme === "dark" ? "left-[2.5rem]" : "left-1"
+        theme === "dark" ? "left-[2rem] sm:left-[2.5rem]" : "left-1"
       }`}
     />
-    <Sun className="absolute left-[0.625rem] top-1/2 h-4 w-4 -translate-y-1/2 text-amber-500 dark:text-slate-500" />
-    <Moon className="absolute left-[2.875rem] top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-cyan-300" />
+    <Sun className="absolute left-[0.55rem] sm:left-[0.625rem] top-1/2 h-4 w-4 -translate-y-1/2 text-amber-500 dark:text-slate-500" />
+    <Moon className="absolute left-[2.375rem] sm:left-[2.875rem] top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-cyan-300" />
   </button>
 );
 
@@ -681,10 +686,10 @@ const LanguageSwitcher = ({
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        className={`flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-full border text-xs font-bold tracking-wider transition-all ${
+        className={`flex items-center gap-1 sm:gap-1.5 h-9 px-2.5 sm:px-3 rounded-full border text-xs font-bold tracking-wider backdrop-blur-sm transition-all ${
           open
             ? "border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-cyan-400/50 dark:bg-cyan-400/10 dark:text-cyan-200"
-            : "border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/70 dark:border-slate-700 dark:bg-slate-900/70 dark:text-slate-200 dark:hover:border-cyan-400/40 dark:hover:bg-cyan-400/10"
+            : "border-slate-200 bg-white/90 text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/70 dark:border-slate-700 dark:bg-slate-900/70 dark:text-slate-200 dark:hover:border-cyan-400/40 dark:hover:bg-cyan-400/10"
         }`}
         aria-label="Language"
       >
@@ -756,7 +761,7 @@ const SKY_NATURE_FRAG = `
   float fbm(vec2 p) {
     float s = 0.0;
     float a = 0.5;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 5; i++) {
       s += a * noise(p);
       p = mat2(1.6, 1.2, -1.2, 1.6) * p;
       a *= 0.5;
@@ -766,43 +771,70 @@ const SKY_NATURE_FRAG = `
 
   void main() {
     float h = clamp(vUv.y, 0.0, 1.0);
-    // Dark mode: deep green emerald night sky / misty forest twilight
-    vec3 darkBottom = vec3(0.05, 0.22, 0.14);
-    vec3 darkMid = vec3(0.025, 0.12, 0.08);
-    vec3 darkTop = vec3(0.01, 0.05, 0.035);
-    vec3 darkSky = mix(darkBottom, darkMid, smoothstep(0.0, 0.45, h));
-    darkSky = mix(darkSky, darkTop, smoothstep(0.45, 1.0, h));
+    vec3 darkBottom = vec3(0.05, 0.21, 0.14);
+    vec3 darkMid = vec3(0.024, 0.11, 0.075);
+    vec3 darkTop = vec3(0.008, 0.04, 0.03);
+    vec3 darkSky = mix(darkBottom, darkMid, smoothstep(0.0, 0.44, h));
+    darkSky = mix(darkSky, darkTop, smoothstep(0.44, 1.0, h));
 
-    // Light mode: crisp morning sky above a sunlit park
-    vec3 lightBottom = vec3(0.84, 0.96, 0.87);
-    vec3 lightMid = vec3(0.72, 0.90, 0.92);
-    vec3 lightTop = vec3(0.48, 0.75, 0.91);
-    vec3 lightSky = mix(lightBottom, lightMid, smoothstep(0.0, 0.48, h));
-    lightSky = mix(lightSky, lightTop, smoothstep(0.48, 1.0, h));
+    vec3 lightBottom = vec3(0.84, 0.94, 0.88);
+    vec3 lightMid = vec3(0.60, 0.82, 0.92);
+    vec3 lightTop = vec3(0.28, 0.58, 0.84);
+    vec3 lightSky = mix(lightBottom, lightMid, smoothstep(0.0, 0.45, h));
+    lightSky = mix(lightSky, lightTop, smoothstep(0.45, 1.0, h));
 
     vec3 col = mix(lightSky, darkSky, darkMode);
 
-    // Subtle drifting mist / cloud wisps
-    float mist = fbm(vec2(vUv.x * 2.8 + time * 0.018, vUv.y * 4.2));
-    float mistMask = smoothstep(0.15, 0.72, h) * (1.0 - smoothstep(0.72, 1.0, h));
-    vec3 darkMistCol = vec3(0.12, 0.42, 0.26);
-    vec3 lightMistCol = vec3(0.96, 0.99, 0.97);
-    col = mix(col, mix(lightMistCol, darkMistCol, darkMode), mist * mistMask * mix(0.28, 0.22, darkMode));
+    float clouds = fbm(vec2(vUv.x * 3.4 + time * 0.012, vUv.y * 5.0));
+    float cloudMask = smoothstep(0.46, 0.78, clouds) * smoothstep(0.18, 0.48, h) * (1.0 - smoothstep(0.75, 1.0, h));
+    vec3 darkCloudCol = vec3(0.11, 0.34, 0.24);
+    vec3 lightCloudCol = vec3(0.98, 0.99, 1.0);
+    col = mix(col, mix(lightCloudCol, darkCloudCol, darkMode), cloudMask * mix(0.55, 0.28, darkMode));
 
-    // Soft moon (dark) / sun (light) glow
     float d = length((vUv - moonPos) * vec2(1.45, 1.0));
-    float glow = exp(-d * 4.0) * 0.55 + exp(-d * 14.0) * 0.8;
-    vec3 darkGlow = vec3(0.56, 0.96, 0.76);
-    vec3 lightGlow = vec3(1.0, 0.97, 0.82);
-    col += mix(lightGlow, darkGlow, darkMode) * glow * mix(0.45, 0.42, darkMode);
+    float disc = smoothstep(0.055, 0.035, d);
+    float glow = exp(-d * 3.8) * 0.45 + exp(-d * 13.0) * 0.75;
+    vec3 darkGlow = vec3(0.62, 0.96, 0.80);
+    vec3 lightGlow = vec3(1.0, 0.95, 0.80);
+    col += mix(lightGlow, darkGlow, darkMode) * glow * mix(0.5, 0.4, darkMode);
+    col = mix(col, mix(vec3(1.0, 0.98, 0.90), vec3(0.84, 0.98, 0.91), darkMode), disc * 0.9);
 
-    // Ground horizon haze
-    float haze = exp(-max(h - 0.16, 0.0) * 6.0) * 0.28;
-    col += mix(vec3(0.42, 0.78, 0.50), vec3(0.08, 0.36, 0.21), darkMode) * haze;
+    float haze = exp(-max(h - 0.14, 0.0) * 5.5) * 0.35;
+    col += mix(vec3(0.62, 0.86, 0.68), vec3(0.07, 0.32, 0.20), darkMode) * haze;
 
     gl_FragColor = vec4(col, 1.0);
   }
 `;
+
+function createSurfaceTexture(baseHex: string, accentHex: string, darkHex: string, size = 256, seedOffset = 0) {
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, size, size);
+
+  let s = 1337 + seedOffset * 97;
+  const rand = () => {
+    s = (s * 16807) % 2147483647;
+    return (s - 1) / 2147483646;
+  };
+
+  for (let i = 0; i < 4200; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const r = 1 + rand() * 3.5;
+    ctx.globalAlpha = 0.08 + rand() * 0.16;
+    ctx.fillStyle = rand() > 0.45 ? accentHex : darkHex;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  return canvas;
+}
 
 function SceneBackground({ theme }: { theme: ThemeMode }) {
   const mountRef = useRef<HTMLDivElement>(null);
@@ -824,18 +856,28 @@ function SceneBackground({ theme }: { theme: ThemeMode }) {
 
       let renderer: InstanceType<typeof THREE.WebGLRenderer>;
       try {
-        renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance", alpha: false });
+        renderer = new THREE.WebGLRenderer({
+          antialias: true,
+          powerPreference: "high-performance",
+          alpha: false,
+        });
       } catch {
         return;
       }
+
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = dark ? 1.05 : 1.02;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.domElement.style.cssText = "display:block;width:100%;height:100%";
       mount.appendChild(renderer.domElement);
 
       const scene = new THREE.Scene();
-      scene.fog = new THREE.FogExp2(dark ? 0x062015 : 0xcbe8d5, dark ? 0.028 : 0.02);
+      scene.fog = new THREE.FogExp2(dark ? 0x061f14 : 0xc6e2d2, dark ? 0.024 : 0.017);
 
-      const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 140);
-      camera.position.set(0, 3.6, 17);
+      const camera = new THREE.PerspectiveCamera(46, 1, 0.1, 160);
+      camera.position.set(0, 3.8, 17.5);
 
       const disposables: { dispose: () => void }[] = [];
       const track = <T extends { dispose: () => void }>(item: T): T => {
@@ -843,7 +885,49 @@ function SceneBackground({ theme }: { theme: ThemeMode }) {
         return item;
       };
 
-      // Sky dome plane positioned far behind hills
+      const makeCanvasTex = (
+        base: string,
+        accent: string,
+        shadow: string,
+        repeatX: number,
+        repeatY: number,
+        seed: number
+      ) => {
+        const canvas = createSurfaceTexture(base, accent, shadow, 256, seed);
+        if (!canvas) return null;
+        const tex = track(new THREE.CanvasTexture(canvas));
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(repeatX, repeatY);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        return tex;
+      };
+
+      const grassTex = makeCanvasTex(
+        dark ? "#13472c" : "#4b9452",
+        dark ? "#227147" : "#6ab865",
+        dark ? "#092617" : "#2f6b36",
+        10,
+        6,
+        1
+      );
+      const barkTex = makeCanvasTex(
+        dark ? "#3a2d24" : "#6b4e38",
+        dark ? "#544134" : "#8a684d",
+        dark ? "#1f1712" : "#3f2d20",
+        2,
+        4,
+        2
+      );
+      const rockTex = makeCanvasTex(
+        dark ? "#36453f" : "#75807b",
+        dark ? "#4d5f57" : "#95a19b",
+        dark ? "#1e2925" : "#4e5753",
+        2,
+        2,
+        3
+      );
+
       const skyMat = track(
         new THREE.ShaderMaterial({
           vertexShader: SKY_NATURE_VERT,
@@ -851,39 +935,112 @@ function SceneBackground({ theme }: { theme: ThemeMode }) {
           uniforms: {
             time: { value: 0 },
             darkMode: { value: dark ? 1.0 : 0.0 },
-            moonPos: { value: new THREE.Vector2(dark ? 0.74 : 0.76, dark ? 0.78 : 0.80) },
+            moonPos: { value: new THREE.Vector2(dark ? 0.74 : 0.76, dark ? 0.79 : 0.80) },
           },
           depthWrite: false,
         })
       );
-      const skyMesh = new THREE.Mesh(track(new THREE.PlaneGeometry(140, 76)), skyMat);
-      skyMesh.position.set(0, 12, -45);
+      const skyMesh = new THREE.Mesh(track(new THREE.PlaneGeometry(160, 84)), skyMat);
+      skyMesh.position.set(0, 12, -52);
       scene.add(skyMesh);
 
-      // Lighting suited for lush green park hill
       const hemi = new THREE.HemisphereLight(
-        dark ? 0x6ee7b7 : 0xdcfce7,
-        dark ? 0x062617 : 0x3f6212,
-        dark ? 0.95 : 1.15
+        dark ? 0x6ee7b7 : 0xe0f2fe,
+        dark ? 0x052113 : 0x3b5920,
+        dark ? 0.85 : 1.05
       );
       scene.add(hemi);
 
-      const keyLight = new THREE.DirectionalLight(dark ? 0x86efac : 0xfffbeb, dark ? 0.95 : 1.45);
-      keyLight.position.set(16, 22, 10);
-      scene.add(keyLight);
+      const sunLight = new THREE.DirectionalLight(dark ? 0x99f6c8 : 0xfff7dc, dark ? 1.25 : 2.1);
+      sunLight.position.set(18, 26, 14);
+      sunLight.castShadow = true;
+      sunLight.shadow.mapSize.width = lowPower ? 1024 : 2048;
+      sunLight.shadow.mapSize.height = lowPower ? 1024 : 2048;
+      sunLight.shadow.camera.near = 4;
+      sunLight.shadow.camera.far = 75;
+      const shadowExtent = 26;
+      sunLight.shadow.camera.left = -shadowExtent;
+      sunLight.shadow.camera.right = shadowExtent;
+      sunLight.shadow.camera.top = shadowExtent;
+      sunLight.shadow.camera.bottom = -shadowExtent;
+      sunLight.shadow.bias = -0.0006;
+      sunLight.shadow.normalBias = 0.04;
+      scene.add(sunLight);
 
-      const rimLight = new THREE.DirectionalLight(dark ? 0x10b981 : 0x4ade80, dark ? 0.6 : 0.45);
-      rimLight.position.set(-14, 10, -10);
+      const rimLight = new THREE.DirectionalLight(dark ? 0x10b981 : 0x7dd3fc, dark ? 0.65 : 0.5);
+      rimLight.position.set(-16, 12, -14);
       scene.add(rimLight);
 
-      // Helper for rolling hill elevation
       const hillHeight = (x: number, z: number) =>
-        Math.sin(x * 0.12) * 2.1 +
-        Math.cos(z * 0.16 + 0.5) * 1.4 +
-        Math.sin((x + z) * 0.09) * 1.15 -
-        Math.abs(x) * 0.015;
+        Math.sin(x * 0.11) * 2.0 +
+        Math.cos(z * 0.15 + 0.4) * 1.45 +
+        Math.sin((x + z) * 0.085) * 1.1 -
+        Math.abs(x) * 0.012;
 
-      // Rolling park hills (foreground + midground + distant ridge)
+      const applyHillColors = (
+        geo: InstanceType<typeof THREE.PlaneGeometry>,
+        lowColHex: number,
+        midColHex: number,
+        highColHex: number
+      ) => {
+        const pos = geo.attributes.position;
+        const colors = new Float32Array(pos.count * 3);
+        const lowCol = new THREE.Color(lowColHex);
+        const midCol = new THREE.Color(midColHex);
+        const highCol = new THREE.Color(highColHex);
+        const tmp = new THREE.Color();
+
+        let minY = Infinity;
+        let maxY = -Infinity;
+        for (let i = 0; i < pos.count; i++) {
+          const y = pos.getY(i);
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+        const span = Math.max(0.001, maxY - minY);
+
+        for (let i = 0; i < pos.count; i++) {
+          const t = (pos.getY(i) - minY) / span;
+          if (t < 0.5) tmp.copy(lowCol).lerp(midCol, t * 2);
+          else tmp.copy(midCol).lerp(highCol, (t - 0.5) * 2);
+          colors[i * 3] = tmp.r;
+          colors[i * 3 + 1] = tmp.g;
+          colors[i * 3 + 2] = tmp.b;
+        }
+        geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+      };
+
+      const mainHillGeo = track(new THREE.PlaneGeometry(76, 44, lowPower ? 56 : 96, lowPower ? 32 : 56));
+      mainHillGeo.rotateX(-Math.PI / 2);
+      const mhPos = mainHillGeo.attributes.position;
+      for (let i = 0; i < mhPos.count; i++) {
+        mhPos.setY(i, hillHeight(mhPos.getX(i), mhPos.getZ(i)));
+      }
+      mainHillGeo.computeVertexNormals();
+      applyHillColors(
+        mainHillGeo,
+        dark ? 0x0a2e1c : 0x3b7a3e,
+        dark ? 0x134a2d : 0x529c4c,
+        dark ? 0x1d6840 : 0x76b858
+      );
+
+      const mainHill = new THREE.Mesh(
+        mainHillGeo,
+        track(
+          new THREE.MeshStandardMaterial({
+            vertexColors: true,
+            map: grassTex || undefined,
+            bumpMap: grassTex || undefined,
+            bumpScale: 0.08,
+            roughness: 0.9,
+            metalness: 0.02,
+          })
+        )
+      );
+      mainHill.position.set(0, -1.6, 2);
+      mainHill.receiveShadow = true;
+      scene.add(mainHill);
+
       const createHillLayer = (
         w: number,
         d: number,
@@ -894,7 +1051,9 @@ function SceneBackground({ theme }: { theme: ThemeMode }) {
         amp: number,
         freq: number,
         phase: number,
-        color: number
+        lowHex: number,
+        midHex: number,
+        highHex: number
       ) => {
         const geo = track(new THREE.PlaneGeometry(w, d, segX, segZ));
         geo.rotateX(-Math.PI / 2);
@@ -903,82 +1062,113 @@ function SceneBackground({ theme }: { theme: ThemeMode }) {
           const x = pos.getX(i);
           const z = pos.getZ(i);
           const h =
-            (Math.sin(x * freq + phase) * 1.1 +
-              Math.cos(z * freq * 1.15 + phase * 0.6) * 0.65 +
-              Math.sin((x - z) * freq * 0.7) * 0.55) *
+            (Math.sin(x * freq + phase) * 1.15 +
+              Math.cos(z * freq * 1.12 + phase * 0.6) * 0.7 +
+              Math.sin((x - z) * freq * 0.72) * 0.52) *
             amp;
           pos.setY(i, h);
         }
         geo.computeVertexNormals();
+        applyHillColors(geo, lowHex, midHex, highHex);
         const mat = track(
           new THREE.MeshStandardMaterial({
-            color,
+            vertexColors: true,
+            map: grassTex || undefined,
             roughness: 0.94,
-            metalness: 0.02,
-            flatShading: true,
+            metalness: 0.01,
           })
         );
         const mesh = new THREE.Mesh(geo, mat);
         mesh.position.set(0, yBase, zPos);
+        mesh.receiveShadow = true;
         scene.add(mesh);
         return mesh;
       };
 
-      // Main foreground meadow hill
-      const mainHillGeo = track(new THREE.PlaneGeometry(66, 38, lowPower ? 36 : 56, lowPower ? 20 : 30));
-      mainHillGeo.rotateX(-Math.PI / 2);
-      const mhPos = mainHillGeo.attributes.position;
-      for (let i = 0; i < mhPos.count; i++) {
-        const x = mhPos.getX(i);
-        const z = mhPos.getZ(i);
-        mhPos.setY(i, hillHeight(x, z));
-      }
-      mainHillGeo.computeVertexNormals();
-      const mainHill = new THREE.Mesh(
-        mainHillGeo,
-        track(
-          new THREE.MeshStandardMaterial({
-            color: dark ? 0x0f3d26 : 0x4ca65a,
-            roughness: 0.92,
-            metalness: 0.02,
-            flatShading: true,
-          })
-        )
+      createHillLayer(
+        96,
+        28,
+        lowPower ? 40 : 68,
+        18,
+        1.5,
+        -15,
+        2.5,
+        0.09,
+        1.3,
+        dark ? 0x072416 : 0x30693e,
+        dark ? 0x0d3a24 : 0x45854f,
+        dark ? 0x165235 : 0x5ea361
       );
-      mainHill.position.set(0, -1.6, 2);
-      scene.add(mainHill);
+      createHillLayer(
+        124,
+        26,
+        lowPower ? 36 : 56,
+        14,
+        3.5,
+        -29,
+        3.4,
+        0.072,
+        2.6,
+        dark ? 0x051a11 : 0x3c7557,
+        dark ? 0x092c1c : 0x538f6e,
+        dark ? 0x11422b : 0x6ea884
+      );
 
-      // Midground & distant rolling hills for depth
-      createHillLayer(84, 24, 42, 12, 1.4, -14, 2.3, 0.095, 1.4, dark ? 0x0b311f : 0x3f8f4e);
-      createHillLayer(108, 22, 40, 10, 3.2, -26, 3.1, 0.075, 2.8, dark ? 0x072417 : 0x5ba36d);
+     const displaceGeometry = <T extends InstanceType<typeof THREE.BufferGeometry>>(
+  geo: T,
+  amount: number,
+  seed: number
+): T => {
+  const pos = geo.attributes.position as InstanceType<typeof THREE.BufferAttribute>;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const n =
+      Math.sin(x * 3.1 + seed) * Math.cos(y * 2.7 - seed) * Math.sin(z * 2.9 + seed * 0.5);
+    const scale = 1 + n * amount;
+    pos.setXYZ(i, x * scale, y * scale, z * scale);
+  }
+  geo.computeVertexNormals();
+  return geo;
+};
 
-      // Stylized park trees with layered swaying foliage
+
       const trunkMat = track(
         new THREE.MeshStandardMaterial({
-          color: dark ? 0x2f241c : 0x6b4f3a,
-          roughness: 0.95,
-          flatShading: true,
+          color: dark ? 0x423328 : 0x70533c,
+          map: barkTex || undefined,
+          bumpMap: barkTex || undefined,
+          bumpScale: 0.06,
+          roughness: 0.96,
+          metalness: 0.01,
         })
       );
+
       const foliagePalette = dark
-        ? [0x0f5132, 0x146c43, 0x198754, 0x1b4332, 0x2d6a4f]
-        : [0x2f855a, 0x38a169, 0x48bb78, 0x22c55e, 0x65a30d];
+        ? [0x0f4c2f, 0x14633c, 0x1b7a4b, 0x12402b, 0x246b45]
+        : [0x266e3c, 0x318749, 0x3fa154, 0x2d7a3e, 0x559e40];
 
       const foliageMats = foliagePalette.map((color) =>
         track(
           new THREE.MeshStandardMaterial({
             color,
-            roughness: 0.85,
+            map: grassTex || undefined,
+            bumpMap: grassTex || undefined,
+            bumpScale: 0.04,
+            roughness: 0.82,
             metalness: 0.02,
-            flatShading: true,
           })
         )
       );
 
-      const trunkGeo = track(new THREE.CylinderGeometry(0.11, 0.2, 1.9, 6));
-      const coneGeo1 = track(new THREE.ConeGeometry(1.15, 2.1, 7));
-      const coneGeo2 = track(new THREE.ConeGeometry(0.92, 1.85, 7));
-      const crownGeo = track(new THREE.DodecahedronGeometry(1.0, 0));
+      const trunkGeo = track(new THREE.CylinderGeometry(0.11, 0.24, 2.2, 10));
+      const branchGeo = track(new THREE.CylinderGeometry(0.05, 0.1, 1.0, 8));
+      const canopyGeoA = track(displaceGeometry(new THREE.IcosahedronGeometry(1.08, 2), 0.14, 1.2));
+      const canopyGeoB = track(displaceGeometry(new THREE.IcosahedronGeometry(0.82, 2), 0.16, 2.7));
+      const pineGeo1 = track(displaceGeometry(new THREE.ConeGeometry(1.22, 2.2, 12, 3), 0.1, 0.8));
+      const pineGeo2 = track(displaceGeometry(new THREE.ConeGeometry(0.96, 1.95, 12, 3), 0.1, 2.1));
+      const pineGeo3 = track(displaceGeometry(new THREE.ConeGeometry(0.68, 1.5, 10, 2), 0.08, 3.4));
 
       type TreeEntry = {
         group: InstanceType<typeof THREE.Group>;
@@ -989,73 +1179,162 @@ function SceneBackground({ theme }: { theme: ThemeMode }) {
       const trees: TreeEntry[] = [];
 
       const treeSpots: [number, number, number, boolean][] = [
-        [-13.5, -2.5, 1.35, false],
-        [-10.2, -4.5, 1.1, true],
-        [-7.6, -1.8, 0.95, false],
-        [-15.2, 2.8, 1.25, true],
-        [-11.8, 4.6, 0.88, false],
-        [-6.2, -6.2, 1.2, true],
-        [-2.8, -8.5, 1.05, false],
-        [1.8, -9.2, 1.25, true],
-        [5.6, -6.0, 1.15, false],
-        [8.4, -2.4, 1.0, true],
-        [11.4, -4.8, 1.3, false],
-        [14.2, -0.8, 1.2, true],
-        [10.8, 4.2, 0.92, false],
-        [15.4, 3.6, 1.38, false],
-        [-18.0, -5.5, 1.4, true],
-        [18.2, -5.0, 1.45, false],
+        [-13.5, -2.5, 1.38, false],
+        [-10.2, -4.5, 1.15, true],
+        [-7.6, -1.8, 0.98, false],
+        [-15.2, 2.8, 1.28, true],
+        [-11.8, 4.6, 0.92, false],
+        [-6.2, -6.2, 1.22, true],
+        [-2.8, -8.5, 1.08, false],
+        [1.8, -9.2, 1.28, true],
+        [5.6, -6.0, 1.18, false],
+        [8.4, -2.4, 1.05, true],
+        [11.4, -4.8, 1.32, false],
+        [14.2, -0.8, 1.22, true],
+        [10.8, 4.2, 0.95, false],
+        [15.4, 3.6, 1.4, false],
+        [-18.0, -5.5, 1.42, true],
+        [18.2, -5.0, 1.48, false],
       ];
 
       const visibleSpots = lowPower ? treeSpots.slice(0, 12) : treeSpots;
       visibleSpots.forEach(([x, z, scale, isRound], i) => {
         const group = new THREE.Group();
         const yGround = hillHeight(x, z - 2) - 1.6;
-        group.position.set(x, yGround - 0.12, z);
+        group.position.set(x, yGround - 0.18, z);
         group.scale.setScalar(scale);
 
         const trunk = new THREE.Mesh(trunkGeo, trunkMat);
-        trunk.position.y = 0.9;
+        trunk.position.y = 1.05;
+        trunk.castShadow = true;
+        trunk.receiveShadow = true;
         group.add(trunk);
 
         const matA = foliageMats[i % foliageMats.length];
         const matB = foliageMats[(i + 2) % foliageMats.length];
 
         if (isRound) {
-          const c1 = new THREE.Mesh(crownGeo, matA);
-          c1.position.set(0, 2.45, 0);
-          c1.scale.set(1.25, 1.05, 1.15);
+          const b1 = new THREE.Mesh(branchGeo, trunkMat);
+          b1.position.set(0.28, 1.65, 0.1);
+          b1.rotation.z = -0.62;
+          b1.castShadow = true;
+          group.add(b1);
+
+          const c1 = new THREE.Mesh(canopyGeoA, matA);
+          c1.position.set(0, 2.75, 0);
+          c1.scale.set(1.22, 1.0, 1.15);
+          c1.castShadow = true;
+          c1.receiveShadow = true;
           group.add(c1);
 
-          const c2 = new THREE.Mesh(crownGeo, matB);
-          c2.position.set(0.62, 2.15, 0.25);
-          c2.scale.set(0.75, 0.68, 0.72);
+          const c2 = new THREE.Mesh(canopyGeoB, matB);
+          c2.position.set(0.68, 2.4, 0.28);
+          c2.scale.set(0.95, 0.85, 0.9);
+          c2.castShadow = true;
+          c2.receiveShadow = true;
           group.add(c2);
 
-          const c3 = new THREE.Mesh(crownGeo, matB);
-          c3.position.set(-0.58, 2.25, -0.2);
-          c3.scale.set(0.78, 0.7, 0.72);
+          const c3 = new THREE.Mesh(canopyGeoB, matB);
+          c3.position.set(-0.62, 2.5, -0.22);
+          c3.scale.set(0.92, 0.82, 0.88);
+          c3.castShadow = true;
+          c3.receiveShadow = true;
           group.add(c3);
+
+          const c4 = new THREE.Mesh(canopyGeoB, matA);
+          c4.position.set(0.1, 3.25, -0.15);
+          c4.scale.set(0.85, 0.72, 0.82);
+          c4.castShadow = true;
+          c4.receiveShadow = true;
+          group.add(c4);
         } else {
-          const layer1 = new THREE.Mesh(coneGeo1, matA);
-          layer1.position.y = 2.15;
+          const layer1 = new THREE.Mesh(pineGeo1, matA);
+          layer1.position.y = 2.05;
+          layer1.castShadow = true;
+          layer1.receiveShadow = true;
           group.add(layer1);
 
-          const layer2 = new THREE.Mesh(coneGeo2, matB);
-          layer2.position.y = 3.2;
+          const layer2 = new THREE.Mesh(pineGeo2, matB);
+          layer2.position.y = 3.1;
+          layer2.castShadow = true;
+          layer2.receiveShadow = true;
           group.add(layer2);
+
+          const layer3 = new THREE.Mesh(pineGeo3, matA);
+          layer3.position.y = 4.0;
+          layer3.castShadow = true;
+          layer3.receiveShadow = true;
+          group.add(layer3);
         }
 
         scene.add(group);
         trees.push({
           group,
           phase: i * 1.17,
-          amp: 0.018 + (i % 4) * 0.006,
-          speed: 0.8 + (i % 3) * 0.22,
+          amp: 0.015 + (i % 4) * 0.005,
+          speed: 0.78 + (i % 3) * 0.2,
         });
       });
 
-      // Falling leaves (custom curved leaf shape via InstancedMesh)
+      const rockGeo = track(displaceGeometry(new THREE.IcosahedronGeometry(0.65, 2), 0.24, 4.3));
+      const rockMat = track(
+        new THREE.MeshStandardMaterial({
+          color: dark ? 0x3b4d46 : 0x7b857e,
+          map: rockTex || undefined,
+          bumpMap: rockTex || undefined,
+          bumpScale: 0.08,
+          roughness: 0.92,
+          metalness: 0.04,
+        })
+      );
+      const rockSpots: [number, number, number, number, number][] = [
+        [-9.2, 1.2, 1.1, 0.65, 0.9],
+        [-5.4, 3.8, 0.75, 0.5, 0.7],
+        [4.8, 2.9, 1.25, 0.72, 1.0],
+        [9.5, 0.8, 0.85, 0.58, 0.8],
+        [-12.2, -0.5, 1.4, 0.8, 1.2],
+        [12.6, 2.2, 0.95, 0.62, 0.85],
+        [-1.8, -3.5, 0.82, 0.48, 0.72],
+        [3.1, -2.1, 0.68, 0.42, 0.65],
+      ];
+      rockSpots.forEach(([x, z, sx, sy, sz], i) => {
+        const rock = new THREE.Mesh(rockGeo, rockMat);
+        const yGround = hillHeight(x, z - 2) - 1.6;
+        rock.position.set(x, yGround + sy * 0.22, z);
+        rock.scale.set(sx, sy, sz);
+        rock.rotation.set(i * 0.4, i * 1.1, i * 0.25);
+        rock.castShadow = true;
+        rock.receiveShadow = true;
+        scene.add(rock);
+      });
+
+      const bladeGeo = track(new THREE.ConeGeometry(0.055, 0.48, 4));
+      bladeGeo.translate(0, 0.24, 0);
+      const bladeMat = track(
+        new THREE.MeshStandardMaterial({
+          color: dark ? 0x227a4d : 0x5ea84d,
+          roughness: 0.88,
+          metalness: 0.01,
+        })
+      );
+      const grassCount = lowPower ? 180 : 380;
+      const grassInst = new THREE.InstancedMesh(bladeGeo, bladeMat, grassCount);
+      const grassDummy = new THREE.Object3D();
+      for (let i = 0; i < grassCount; i++) {
+        const gx = (Math.random() - 0.5) * 34;
+        const gz = (Math.random() - 0.5) * 18 + 2;
+        const gy = hillHeight(gx, gz - 2) - 1.6;
+        grassDummy.position.set(gx, gy - 0.04, gz);
+        grassDummy.rotation.set((Math.random() - 0.5) * 0.25, Math.random() * Math.PI * 2, (Math.random() - 0.5) * 0.25);
+        const gs = 0.65 + Math.random() * 0.95;
+        grassDummy.scale.set(gs, gs * (0.8 + Math.random() * 0.6), gs);
+        grassDummy.updateMatrix();
+        grassInst.setMatrixAt(i, grassDummy.matrix);
+      }
+      grassInst.instanceMatrix.needsUpdate = true;
+      grassInst.receiveShadow = true;
+      scene.add(grassInst);
+
       const leafShape = new THREE.Shape();
       leafShape.moveTo(0, -0.18);
       leafShape.quadraticCurveTo(0.16, -0.02, 0.06, 0.16);
@@ -1065,14 +1344,14 @@ function SceneBackground({ theme }: { theme: ThemeMode }) {
 
       const leafGeo = track(new THREE.ShapeGeometry(leafShape, 6));
       const leafMat = track(
-        new THREE.MeshBasicMaterial({
+        new THREE.MeshStandardMaterial({
           side: THREE.DoubleSide,
-          transparent: true,
-          opacity: dark ? 0.88 : 0.92,
+          roughness: 0.65,
+          metalness: 0.05,
         })
       );
 
-      const leafCount = lowPower ? 85 : 165;
+      const leafCount = lowPower ? 65 : 135;
       const leafMesh = new THREE.InstancedMesh(leafGeo, leafMat, leafCount);
       const leafColors = dark
         ? [0x22c55e, 0x34d399, 0x4ade80, 0x86efac, 0x16a34a, 0xa3e635]
@@ -1086,41 +1365,41 @@ function SceneBackground({ theme }: { theme: ThemeMode }) {
           x: (Math.random() - 0.5) * 34,
           y: Math.random() * 18 - 1,
           z: (Math.random() - 0.5) * 20 + 2,
-          fallSpeed: 0.75 + Math.random() * 1.15,
-          swayAmp: 0.5 + Math.random() * 1.3,
-          swayFreq: 0.65 + Math.random() * 1.1,
-          driftX: 0.18 + Math.random() * 0.32,
+          fallSpeed: 0.7 + Math.random() * 1.1,
+          swayAmp: 0.5 + Math.random() * 1.25,
+          swayFreq: 0.65 + Math.random() * 1.05,
+          driftX: 0.18 + Math.random() * 0.3,
           rotX: Math.random() * Math.PI * 2,
           rotY: Math.random() * Math.PI * 2,
           rotZ: Math.random() * Math.PI * 2,
-          rotSpeedX: (Math.random() - 0.5) * 2.2,
-          rotSpeedY: (Math.random() - 0.5) * 2.2,
-          rotSpeedZ: (Math.random() - 0.5) * 2.0,
-          scale: 0.65 + Math.random() * 0.95,
+          rotSpeedX: (Math.random() - 0.5) * 2.1,
+          rotSpeedY: (Math.random() - 0.5) * 2.1,
+          rotSpeedZ: (Math.random() - 0.5) * 1.9,
+          scale: 0.6 + Math.random() * 0.85,
           phase: Math.random() * Math.PI * 2,
         };
       });
       if (leafMesh.instanceColor) leafMesh.instanceColor.needsUpdate = true;
+      leafMesh.castShadow = true;
       scene.add(leafMesh);
 
-      // Soft forest fireflies (dark mode) / sunlit pollen motes (light mode)
-      const moteCount = lowPower ? 45 : 95;
+      const moteCount = lowPower ? 38 : 80;
       const motePositions = new Float32Array(moteCount * 3);
       const moteSeeds = Array.from({ length: moteCount }, (_, i) => {
         const x = (Math.random() - 0.5) * 28;
         const y = Math.random() * 9 + 0.5;
         const z = (Math.random() - 0.5) * 18 + 2;
         motePositions.set([x, y, z], i * 3);
-        return { x, y, z, phase: Math.random() * Math.PI * 2, speed: 0.5 + Math.random() * 0.9 };
+        return { x, y, z, phase: Math.random() * Math.PI * 2, speed: 0.45 + Math.random() * 0.8 };
       });
       const moteGeo = track(new THREE.BufferGeometry());
       moteGeo.setAttribute("position", new THREE.BufferAttribute(motePositions, 3));
       const moteMat = track(
         new THREE.PointsMaterial({
           color: dark ? 0x86efac : 0xfef08a,
-          size: dark ? 0.16 : 0.11,
+          size: dark ? 0.15 : 0.1,
           transparent: true,
-          opacity: dark ? 0.68 : 0.42,
+          opacity: dark ? 0.62 : 0.38,
           depthWrite: false,
           blending: THREE.AdditiveBlending,
         })
@@ -1138,7 +1417,7 @@ function SceneBackground({ theme }: { theme: ThemeMode }) {
         const w = mount.clientWidth;
         const h = mount.clientHeight;
         if (!w || !h) return;
-        const ratio = Math.min(window.devicePixelRatio || 1, lowPower ? 1.5 : 2) * getBodyZoom();
+        const ratio = Math.min(window.devicePixelRatio || 1, lowPower ? 1.5 : 2);
         renderer.setPixelRatio(ratio);
         renderer.setSize(w, h, false);
         camera.aspect = w / h;
@@ -1153,22 +1432,19 @@ function SceneBackground({ theme }: { theme: ThemeMode }) {
 
         skyMat.uniforms.time.value = time;
 
-        // Smooth camera parallax
         const ease = Math.min(1, dt * 2.2);
         pointer.x += (pointer.tx - pointer.x) * ease;
         pointer.y += (pointer.ty - pointer.y) * ease;
-        camera.position.x = pointer.x * 1.6 + Math.sin(time * 0.12) * 0.45;
-        camera.position.y = 3.5 - pointer.y * 0.75 + Math.cos(time * 0.1) * 0.18;
-        camera.lookAt(0, 2.2, -3);
+        camera.position.x = pointer.x * 1.45 + Math.sin(time * 0.12) * 0.42;
+        camera.position.y = 3.7 - pointer.y * 0.68 + Math.cos(time * 0.1) * 0.16;
+        camera.lookAt(0, 2.1, -3);
 
-        // Gentle tree breeze sway
         for (let i = 0; i < trees.length; i++) {
           const t = trees[i];
           t.group.rotation.z = Math.sin(time * t.speed + t.phase) * t.amp;
-          t.group.rotation.x = Math.cos(time * t.speed * 0.7 + t.phase) * t.amp * 0.6;
+          t.group.rotation.x = Math.cos(time * t.speed * 0.7 + t.phase) * t.amp * 0.55;
         }
 
-        // Falling leaves update
         const step = reduceMotion ? dt * 0.2 : dt;
         for (let i = 0; i < leafCount; i++) {
           const l = leaves[i];
@@ -1191,14 +1467,13 @@ function SceneBackground({ theme }: { theme: ThemeMode }) {
         }
         leafMesh.instanceMatrix.needsUpdate = true;
 
-        // Floating fireflies / pollen motes
         const mp = moteGeo.attributes.position as InstanceType<typeof THREE.BufferAttribute>;
         for (let i = 0; i < moteCount; i++) {
           const m = moteSeeds[i];
           mp.setXYZ(
             i,
-            m.x + Math.sin(time * m.speed * 0.7 + m.phase) * 0.75,
-            m.y + Math.cos(time * m.speed + m.phase) * 0.55,
+            m.x + Math.sin(time * m.speed * 0.7 + m.phase) * 0.72,
+            m.y + Math.cos(time * m.speed + m.phase) * 0.52,
             m.z
           );
         }
@@ -1246,7 +1521,7 @@ function SceneBackground({ theme }: { theme: ThemeMode }) {
         background:
           theme === "dark"
             ? "linear-gradient(180deg,#03120b 0%,#082d1c 58%,#0e4429 100%)"
-            : "linear-gradient(180deg,#8ac8ea 0%,#d7f2df 62%,#4ca65a 100%)",
+            : "linear-gradient(180deg,#68a8d8 0%,#cdebd9 62%,#4b9452 100%)",
       }}
     >
       <div ref={mountRef} className="absolute inset-0" />
@@ -1265,7 +1540,6 @@ function DraggableDock({ children }: { children: React.ReactNode }) {
     if (!root) return;
 
     const media = window.matchMedia(DOCK_MOBILE_QUERY);
-    let zoom = getBodyZoom();
     let lastWidth = window.innerWidth;
     let raf = 0;
     let timer: number | undefined;
@@ -1298,7 +1572,7 @@ function DraggableDock({ children }: { children: React.ReactNode }) {
       const active = media.matches && !openRef.current;
       const { x, y } = active ? offsetRef.current : { x: 0, y: 0 };
       root.style.transition = animate ? "transform 320ms cubic-bezier(0.22, 1, 0.36, 1)" : "none";
-      root.style.transform = x || y ? `translate3d(${x / zoom}px, ${y / zoom}px, 0)` : "none";
+      root.style.transform = x || y ? `translate3d(${x}px, ${y}px, 0)` : "none";
     };
 
     const isPanelOpen = () => {
@@ -1359,7 +1633,6 @@ function DraggableDock({ children }: { children: React.ReactNode }) {
       }
       const launcher = findLauncher(target);
       if (!launcher) return;
-      zoom = getBodyZoom();
       const touch = e.touches[0];
       drag = {
         id: touch.identifier,
@@ -1418,7 +1691,6 @@ function DraggableDock({ children }: { children: React.ReactNode }) {
     };
 
     const onResize = () => {
-      zoom = getBodyZoom();
       if (window.innerWidth !== lastWidth) {
         lastWidth = window.innerWidth;
         offsetRef.current = { x: 0, y: 0 };
@@ -1914,6 +2186,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang={language} data-theme={theme} suppressHydrationWarning>
       <head>
         <title>TRANSINDO AIOT STUDIO</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
@@ -1945,10 +2218,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             color-scheme: dark;
           }
           @media screen and (max-width: 768px) {
-            .mobile-zoom { zoom: 0.85; }
             .app-page-root table { font-size: 12px; }
           }
-          html, body { max-width: 100vw; overflow-x: clip; }
+          html, body {
+            width: 100%;
+            max-width: 100vw;
+            overflow-x: clip;
+            -webkit-text-size-adjust: 100%;
+          }
           .font-display { font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif; }
           :where(.chatbot-dock) > * { pointer-events: auto; }
           .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
@@ -2065,7 +2342,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           html.dark .app-page-root textarea::placeholder {
             color: #6b8779;
           }
-          /* Printable document surfaces stay crisp white even in dark mode */
           html.dark .app-page-root .print-surface,
           html.dark .app-page-root [data-print-surface="true"] {
             background-color: #ffffff !important;
@@ -2074,9 +2350,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         `}</style>
       </head>
 
-      <body className="bg-[#f4f7fb] text-slate-900 dark:bg-[#07120d] dark:text-slate-100 font-sans antialiased mobile-zoom transition-colors duration-300">
+      <body className="bg-[#f4f7fb] text-slate-900 dark:bg-[#07120d] dark:text-slate-100 font-sans antialiased transition-colors duration-300">
         {!isMounted ? (
-          <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-[#f4f7fb] dark:bg-[#07120d]">
+          <div className="min-h-[100dvh] w-full flex flex-col items-center justify-center gap-4 bg-[#f4f7fb] dark:bg-[#07120d]">
             <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-200 dark:shadow-emerald-500/20">
               <Loader2 className="h-6 w-6 text-white animate-spin" />
             </div>
@@ -2085,21 +2361,30 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </span>
           </div>
         ) : !isLoggedIn ? (
-          <div className="min-h-screen flex items-center justify-center p-4 sm:p-6 relative overflow-hidden">
+          <div
+            className="min-h-[100dvh] w-full flex flex-col items-center justify-center px-4 pt-16 pb-8 sm:p-6 relative overflow-x-clip"
+            style={{
+              paddingTop: "max(4rem, calc(env(safe-area-inset-top) + 3.5rem))",
+              paddingBottom: "max(1.5rem, calc(env(safe-area-inset-bottom) + 1rem))",
+            }}
+          >
             <SceneBackground theme={theme} />
 
-            <div className="absolute top-4 right-4 z-20 flex items-center gap-2">
+            <div
+              className="fixed right-3 sm:right-4 z-20 flex items-center gap-2"
+              style={{ top: "max(0.75rem, env(safe-area-inset-top))" }}
+            >
               <LanguageSwitcher language={language} isTranslating={isTranslating} onChange={handleLanguageChange} />
               <ThemeToggle theme={theme} onToggle={toggleTheme} />
             </div>
 
-            <div className="relative z-10 w-full max-w-md">
-              <div className="relative overflow-hidden bg-white/80 dark:bg-[#091c13]/75 backdrop-blur-xl border border-white/70 dark:border-emerald-400/25 ring-1 ring-emerald-200/70 dark:ring-white/5 p-6 sm:p-10 rounded-3xl shadow-2xl shadow-emerald-900/15 dark:shadow-emerald-950/60">
+            <div className="relative z-10 w-full max-w-md mx-auto my-auto">
+              <div className="relative overflow-hidden bg-white/82 dark:bg-[#091c13]/78 backdrop-blur-xl border border-white/70 dark:border-emerald-400/25 ring-1 ring-emerald-200/70 dark:ring-white/5 p-5 sm:p-9 rounded-3xl shadow-2xl shadow-emerald-950/20 dark:shadow-emerald-950/65">
                 <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-emerald-400 to-transparent" />
 
-                <div className="flex flex-col items-center text-center mb-8 select-none">
-                  <div className="h-16 w-16 mb-4 rounded-2xl bg-slate-900/5 dark:bg-white/5 border border-slate-200/80 dark:border-cyan-400/20 flex items-center justify-center shadow-lg shadow-cyan-500/10">
-                    <BrandMark className="w-10 h-10 drop-shadow-[0_4px_12px_rgba(56,189,248,0.3)]" />
+                <div className="flex flex-col items-center text-center mb-6 sm:mb-8 select-none">
+                  <div className="h-14 w-14 sm:h-16 sm:w-16 mb-3 sm:mb-4 rounded-2xl bg-slate-900/5 dark:bg-white/5 border border-slate-200/80 dark:border-cyan-400/20 flex items-center justify-center shadow-lg shadow-cyan-500/10">
+                    <BrandMark className="w-9 h-9 sm:w-10 sm:h-10 drop-shadow-[0_4px_12px_rgba(56,189,248,0.3)]" />
                   </div>
 
                   <h1 className="flex flex-col items-center leading-none">
@@ -2111,7 +2396,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                     </span>
                   </h1>
 
-                  <p className="mt-3 text-sm text-slate-500 dark:text-slate-400 font-medium">
+                  <p className="mt-2.5 sm:mt-3 text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-medium">
                     Silakan masuk menggunakan email atau username.
                   </p>
                 </div>
@@ -2119,7 +2404,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 {sessionNotice && !loginError && (
                   <div
                     role="status"
-                    className="mb-6 flex items-start gap-3 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 p-4 text-sm text-amber-700 dark:text-amber-300"
+                    className="mb-5 flex items-start gap-3 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 p-3.5 text-xs sm:text-sm text-amber-700 dark:text-amber-300"
                   >
                     <Clock className="h-5 w-5 shrink-0" />
                     <p className="font-semibold">{sessionNotice}</p>
@@ -2127,20 +2412,20 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 )}
 
                 {loginError && (
-                  <div className="mb-6 flex items-start gap-3 rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 p-4 text-sm text-red-600 dark:text-red-300 animate-in fade-in slide-in-from-top-2 duration-300">
+                  <div className="mb-5 flex items-start gap-3 rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 p-3.5 text-xs sm:text-sm text-red-600 dark:text-red-300 animate-in fade-in slide-in-from-top-2 duration-300">
                     <AlertCircle className="h-5 w-5 shrink-0" />
                     <p className="font-semibold">{loginError}</p>
                   </div>
                 )}
 
-                <form onSubmit={handleLogin} className="flex flex-col gap-5">
+                <form onSubmit={handleLogin} className="flex flex-col gap-4 sm:gap-5">
                   <div className="flex flex-col gap-2">
                     <span className={labelClass}>Masuk Dengan</span>
                     <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 dark:bg-slate-800/70 p-1 border border-slate-200 dark:border-slate-700">
                       <button
                         type="button"
                         onClick={() => handleLoginMethodChange("email")}
-                        className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition-all ${
+                        className={`flex items-center justify-center gap-1.5 rounded-lg py-2.5 sm:py-2 text-xs font-bold transition-all ${
                           loginMethod === "email"
                             ? "bg-white text-indigo-700 shadow-sm ring-1 ring-slate-200/80 dark:bg-slate-950 dark:text-cyan-300 dark:ring-cyan-400/30"
                             : "text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
@@ -2152,7 +2437,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                       <button
                         type="button"
                         onClick={() => handleLoginMethodChange("username")}
-                        className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition-all ${
+                        className={`flex items-center justify-center gap-1.5 rounded-lg py-2.5 sm:py-2 text-xs font-bold transition-all ${
                           loginMethod === "username"
                             ? "bg-white text-indigo-700 shadow-sm ring-1 ring-slate-200/80 dark:bg-slate-950 dark:text-cyan-300 dark:ring-cyan-400/30"
                             : "text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
@@ -2164,7 +2449,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                     </div>
                   </div>
 
-                  <label className="flex flex-col gap-2 text-sm">
+                  <label className="flex flex-col gap-1.5 sm:gap-2 text-sm">
                     <span className={labelClass}>
                       {loginMethod === "email" ? "Alamat Email" : "Username"}
                     </span>
@@ -2192,7 +2477,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                     </div>
                   </label>
 
-                  <label className="flex flex-col gap-2 text-sm">
+                  <label className="flex flex-col gap-1.5 sm:gap-2 text-sm">
                     <span className={labelClass}>Kata Sandi</span>
                     <div className="relative">
                       <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
@@ -2216,7 +2501,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                     </div>
                   </label>
 
-                  <div className="flex flex-col gap-3 mt-3">
+                  <div className="flex flex-col gap-2.5 sm:gap-3 mt-2 sm:mt-3">
                     <button
                       type="submit"
                       disabled={loginLoading}
@@ -2241,9 +2526,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                       </button>
                     )}
 
-                    <div className="flex items-center gap-3 my-1">
+                    <div className="flex items-center gap-3 my-0.5">
                       <div className="h-px flex-1 bg-slate-200 dark:bg-slate-700" />
-                      <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500">atau</span>
+                      <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500">
+                        atau
+                      </span>
                       <div className="h-px flex-1 bg-slate-200 dark:bg-slate-700" />
                     </div>
 
@@ -2258,7 +2545,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                   </div>
                 </form>
               </div>
-              <p className="mt-6 text-center text-[11px] font-medium text-slate-400 dark:text-slate-500">
+              <p className="mt-5 text-center text-[11px] font-medium text-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)] dark:text-slate-300">
                 © {new Date().getFullYear()} TRANSINDO · All rights reserved
               </p>
             </div>
@@ -2269,7 +2556,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 onClick={closeRegisterModal}
               >
                 <div
-                  className="w-full max-w-md relative max-h-[90vh] overflow-y-auto custom-scrollbar rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-cyan-400/20 shadow-2xl dark:shadow-cyan-500/10"
+                  className="w-full max-w-md relative max-h-[90dvh] overflow-y-auto custom-scrollbar rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-cyan-400/20 shadow-2xl dark:shadow-cyan-500/10"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <button
@@ -2282,7 +2569,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                   </button>
 
                   {registerSuccess ? (
-                    <div className="p-8 text-center flex flex-col items-center gap-5 animate-in zoom-in-95 duration-300">
+                    <div className="p-6 sm:p-8 text-center flex flex-col items-center gap-5 animate-in zoom-in-95 duration-300">
                       <div className="flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-400/30 mt-2">
                         <CheckCircle2 className="h-8 w-8 text-emerald-600 dark:text-emerald-400" />
                       </div>
@@ -2316,7 +2603,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                       </div>
                     </div>
                   ) : (
-                    <div className="p-7 sm:p-8 flex flex-col gap-5 animate-in zoom-in-95 duration-300">
+                    <div className="p-6 sm:p-8 flex flex-col gap-5 animate-in zoom-in-95 duration-300">
                       <div className="flex flex-col gap-1.5 text-center mt-1">
                         <div className="mx-auto mb-1 h-12 w-12 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-400/30 flex items-center justify-center">
                           <MessageCircle className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />
@@ -2441,11 +2728,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <>
             <AppBackdrop />
 
-            <div className="relative z-10 min-h-screen flex flex-col" style={INTRO_STYLES[introPhase]}>
-              <header className="sticky top-0 z-40 w-full border-b border-slate-200/80 dark:border-cyan-400/10 bg-white/80 dark:bg-[#070b14]/80 backdrop-blur-xl shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+            <div className="relative z-10 min-h-[100dvh] flex flex-col" style={INTRO_STYLES[introPhase]}>
+              <header className="sticky top-0 z-40 w-full border-b border-slate-200/80 dark:border-cyan-400/10 bg-white/85 dark:bg-[#070b14]/85 backdrop-blur-xl shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
                 <div className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-cyan-400/60 to-transparent" />
-                <div className="w-full px-3 md:px-6 h-16 flex items-center justify-between gap-2 md:gap-4">
-                  <div className="flex items-center gap-2 md:gap-3 shrink-0">
+                <div className="w-full px-2.5 sm:px-3 md:px-6 h-14 sm:h-16 flex items-center justify-between gap-1.5 sm:gap-2 md:gap-4">
+                  <div className="flex items-center gap-1.5 sm:gap-2 md:gap-3 shrink-0">
                     <button
                       className="md:hidden text-slate-500 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-cyan-300 transition-colors p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
                       onClick={() => setIsSidebarOpen(true)}
@@ -2462,9 +2749,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                       {isSidebarCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
                     </button>
 
-                    <Link href={DEFAULT_ROUTE} className="flex items-center gap-3 group select-none">
-                      <div className="relative h-9 w-9 flex items-center justify-center group-hover:scale-105 transition-transform duration-300">
-                        <BrandMark className="w-8 h-8 drop-shadow-[0_2px_8px_rgba(56,189,248,0.28)]" />
+                    <Link href={DEFAULT_ROUTE} className="flex items-center gap-2 sm:gap-3 group select-none">
+                      <div className="relative h-8 w-8 sm:h-9 sm:w-9 flex items-center justify-center group-hover:scale-105 transition-transform duration-300">
+                        <BrandMark className="w-7 h-7 sm:w-8 sm:h-8 drop-shadow-[0_2px_8px_rgba(56,189,248,0.28)]" />
                       </div>
 
                       <div className="hidden sm:flex flex-col leading-none">
@@ -2487,20 +2774,20 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                           key={menu}
                           type="button"
                           onClick={() => handleHeaderMenuClick(menu)}
-                          className={`relative flex items-center gap-1.5 whitespace-nowrap py-2 px-3 rounded-lg text-[11px] md:text-xs font-bold uppercase tracking-wider transition-all duration-200 ${
+                          className={`relative flex items-center gap-1.5 whitespace-nowrap py-2 px-2.5 sm:px-3 rounded-lg text-[11px] md:text-xs font-bold uppercase tracking-wider transition-all duration-200 ${
                             isActive
                               ? "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-100 dark:bg-cyan-400/10 dark:text-cyan-200 dark:ring-cyan-400/30 dark:shadow-[0_0_18px_-6px_rgba(34,211,238,0.7)]"
                               : "text-slate-500 hover:text-indigo-600 hover:bg-slate-50 dark:text-slate-400 dark:hover:text-cyan-300 dark:hover:bg-white/5"
                           }`}
                         >
                           <Icon className={`h-4 w-4 ${isActive ? "text-indigo-600 dark:text-cyan-300" : "text-slate-400 dark:text-slate-500"}`} />
-                          {menu}
+                          <span className="hidden xs:inline sm:inline">{menu}</span>
                         </button>
                       );
                     })}
                   </nav>
 
-                  <div className="flex items-center gap-2 md:gap-2.5 shrink-0">
+                  <div className="flex items-center gap-1.5 sm:gap-2 md:gap-2.5 shrink-0">
                     <LanguageSwitcher language={language} isTranslating={isTranslating} onChange={handleLanguageChange} />
 
                     <ThemeToggle theme={theme} onToggle={toggleTheme} />
@@ -2519,13 +2806,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                         <button
                           type="button"
                           onClick={() => setIsProfileOpen((v) => !v)}
-                          className={`flex items-center gap-2 border transition-all duration-200 pl-1 pr-2 md:pr-3 py-1 rounded-full shadow-sm ${
+                          className={`flex items-center gap-1.5 sm:gap-2 border transition-all duration-200 pl-1 pr-1.5 md:pr-3 py-1 rounded-full shadow-sm ${
                             isProfileOpen
                               ? "border-indigo-300 bg-indigo-50 dark:border-cyan-400/50 dark:bg-cyan-400/10"
                               : "border-slate-200 bg-white hover:border-indigo-300 hover:bg-indigo-50 dark:border-slate-700 dark:bg-slate-900/70 dark:hover:border-cyan-400/50 dark:hover:bg-cyan-400/10"
                           }`}
                         >
-                          <div className="w-8 h-8 flex items-center justify-center rounded-full bg-gradient-to-br from-cyan-500 to-indigo-600 text-white font-bold text-xs uppercase">
+                          <div className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-full bg-gradient-to-br from-cyan-500 to-indigo-600 text-white font-bold text-xs uppercase">
                             {activeUser.NickName.charAt(0)}
                           </div>
                           <div className="text-left leading-tight hidden sm:block">
@@ -2538,7 +2825,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                         </button>
 
                         {isProfileOpen && (
-                          <div className="absolute right-0 mt-2 w-64 bg-white dark:bg-slate-900 rounded-2xl shadow-xl shadow-slate-200/80 dark:shadow-cyan-500/10 border border-slate-200 dark:border-cyan-400/20 z-50 overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
+                          <div className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-1.5rem)] bg-white dark:bg-slate-900 rounded-2xl shadow-xl shadow-slate-200/80 dark:shadow-cyan-500/10 border border-slate-200 dark:border-cyan-400/20 z-50 overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
                             <div className="flex items-center gap-3 p-4 bg-gradient-to-br from-cyan-50 to-indigo-50 dark:from-cyan-400/10 dark:to-indigo-500/10 border-b border-slate-100 dark:border-slate-800">
                               <div className="w-10 h-10 flex items-center justify-center rounded-full bg-gradient-to-br from-cyan-500 to-indigo-600 text-white font-bold text-sm uppercase shadow">
                                 {activeUser.NickName.charAt(0)}
@@ -2588,14 +2875,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 )}
 
                 <aside
-                  className={`fixed inset-y-0 left-0 z-50 w-72 bg-white/90 dark:bg-[#070b14]/95 backdrop-blur-xl border-r border-slate-200/80 dark:border-cyan-400/10 shadow-xl md:shadow-none
-                    md:sticky md:top-16 md:bottom-auto md:z-30 md:h-[calc(100vh-4rem)] md:translate-x-0 shrink-0 overflow-hidden
+                  className={`fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] bg-white/95 dark:bg-[#070b14]/95 backdrop-blur-xl border-r border-slate-200/80 dark:border-cyan-400/10 shadow-xl md:shadow-none
+                    md:sticky md:top-16 md:bottom-auto md:z-30 md:h-[calc(100dvh-4rem)] md:translate-x-0 shrink-0 overflow-hidden
                     transition-all duration-300 ease-in-out
                     ${isSidebarCollapsed ? "md:w-0 md:border-r-0" : "md:w-64"}
                     ${isSidebarOpen ? "translate-x-0" : "-translate-x-full"}
                   `}
                 >
-                  <div className="w-72 md:w-64 h-full flex flex-col">
+                  <div className="w-full md:w-64 h-full flex flex-col">
                     <div className="flex items-center justify-between px-4 pt-5 pb-3">
                       <div className="flex items-center gap-2">
                         {(() => {

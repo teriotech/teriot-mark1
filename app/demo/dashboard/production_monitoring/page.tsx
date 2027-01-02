@@ -1073,7 +1073,7 @@ export default function DashboardPage() {
 
   useEffect(() => {
     if (guide === 1 && aiBtnRef.current) {
-      aiBtnRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      aiBtnRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
     }
   }, [guide]);
 
@@ -1293,7 +1293,7 @@ export default function DashboardPage() {
       <div className={`pm-root flex min-h-[100dvh] w-full min-w-0 flex-col gap-2.5 p-2.5 font-sans text-sm antialiased transition-colors sm:gap-3 sm:p-3 xl:h-[100dvh] xl:min-h-[620px] xl:overflow-hidden ${t.root}`}>
         {guide === 1 && <div className="fixed inset-0 z-[88] bg-slate-950/60" aria-hidden="true" />}
 
-        <header className={`sticky top-16 flex flex-none flex-col justify-between gap-2 rounded-xl border px-3 py-2 backdrop-blur-md lg:flex-row lg:items-center xl:static xl:backdrop-blur-none ${guide === 1 ? "z-[89]" : "z-30"} ${t.header}`}>
+        <header className={`sticky top-16 flex flex-none flex-col justify-between gap-2 rounded-xl border px-3 py-2 lg:flex-row lg:items-center xl:static xl:backdrop-blur-none ${guide === 1 ? "z-[89]" : "z-30 backdrop-blur-md"} ${t.header}`}>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <h2 className={`text-sm font-black uppercase tracking-tight ${t.strong}`}>Production Monitoring</h2>
@@ -1338,7 +1338,7 @@ export default function DashboardPage() {
                   step={1}
                   arrow={guideAlign.above ? "down" : "up"}
                   onSkip={finishGuide}
-                  className={`fixed inset-x-3 bottom-3 sm:absolute sm:inset-x-auto sm:w-72 sm:max-w-[calc(100vw-24px)] ${
+                  className={`hidden sm:block sm:absolute sm:w-72 sm:max-w-[calc(100vw-24px)] ${
                     guideAlign.right ? "sm:right-0 sm:left-auto" : "sm:left-0 sm:right-auto"
                   } ${
                     guideAlign.above ? "sm:bottom-full sm:top-auto sm:mb-3" : "sm:top-full sm:bottom-auto sm:mt-3"
@@ -1348,6 +1348,15 @@ export default function DashboardPage() {
             </div>
           </div>
         </header>
+
+        {guide === 1 && (
+          <GuideBubble
+            step={1}
+            arrow="up"
+            onSkip={finishGuide}
+            className="fixed inset-x-3 bottom-3 sm:hidden"
+          />
+        )}
 
         <div className="grid flex-none grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-9">
           {kpis.map((k) => (
